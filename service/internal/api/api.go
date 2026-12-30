@@ -51,7 +51,7 @@ type Store interface {
 // Images is what the handlers need from images.Store.
 type Images interface {
 	PresignUpload(ctx context.Context, id, contentType string) (images.Upload, error)
-	Link(ctx context.Context, folder, id string) (string, error)
+	Link(ctx context.Context, folder, id string) (images.Link, error)
 	CopyToClosed(ctx context.Context, id string) error
 	DeleteOpen(ctx context.Context, id string) error
 	DeleteAll(ctx context.Context, id string) error

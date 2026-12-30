@@ -37,6 +37,9 @@ const (
 	Closed = "closed"
 )
 
+// days is how long the lifecycle rules (terraform) keep each folder's images.
+var days = map[string]int{Open: 365, Closed: 90}
+
 // Types are the image types a report may carry.
 var Types = []string{"image/png", "image/jpeg", "image/webp"}
 
@@ -79,25 +82,31 @@ func (s *Store) PresignUpload(ctx context.Context, id, contentType string) (Uplo
 	return Upload{URL: req.URL, Fields: req.Values}, nil
 }
 
-// Link returns a short-lived link to the image, after checking its bytes. A
-// file that isn't an image is deleted, and is ErrNotFound.
-func (s *Store) Link(ctx context.Context, folder, id string) (string, error) {
+// Link is a short-lived link to an image, and the day S3 deletes the image.
+type Link struct {
+	URL       string
+	DeletedOn string // 2027-04-06
+}
+
+// Link checks the image's bytes first. A file that isn't an image is deleted,
+// and is ErrNotFound.
+func (s *Store) Link(ctx context.Context, folder, id string) (Link, error) {
 	key := folder + "/" + id
 	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key, Range: aws.String("bytes=0-511")})
 	if err != nil {
-		return "", s.wrap("read", err)
+		return Link{}, s.wrap("read", err)
 	}
 	head, err := io.ReadAll(io.LimitReader(out.Body, 512))
 	out.Body.Close()
 	if err != nil {
-		return "", fmt.Errorf("images: read: %w", err)
+		return Link{}, fmt.Errorf("images: read: %w", err)
 	}
 	found := http.DetectContentType(head)
 	if !slices.Contains(Types, found) {
 		if err := s.delete(ctx, key); err != nil {
-			return "", err
+			return Link{}, err
 		}
-		return "", ErrNotFound
+		return Link{}, ErrNotFound
 	}
 	req, err := s3.NewPresignClient(s.client).PresignGetObject(ctx, &s3.GetObjectInput{
 		Bucket:                     &s.bucket,
@@ -107,9 +116,11 @@ func (s *Store) Link(ctx context.Context, folder, id string) (string, error) {
 		ResponseCacheControl:       aws.String("private, no-store"),
 	}, s3.WithPresignExpires(linkTTL))
 	if err != nil {
-		return "", fmt.Errorf("images: presign link: %w", err)
+		return Link{}, fmt.Errorf("images: presign link: %w", err)
 	}
-	return req.URL, nil
+	// S3 counts whole days, then waits for the next midnight UTC.
+	gone := aws.ToTime(out.LastModified).UTC().AddDate(0, 0, days[folder]+1)
+	return Link{URL: req.URL, DeletedOn: gone.Format(time.DateOnly)}, nil
 }
 
 // CopyToClosed starts the 90-day clock. The original stays until DeleteOpen,

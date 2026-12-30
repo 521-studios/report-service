@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -62,6 +63,8 @@ func (s *server) load(w http.ResponseWriter, r *http.Request, acceptedOnly bool)
 type image struct {
 	State string `json:"state"` // ok, waiting (it may still arrive) or none
 	URL   string `json:"url,omitempty"`
+	// DeletedOn is the day the picture goes, also if the report is reopened.
+	DeletedOn string `json:"deleted_on,omitempty"`
 }
 
 func (s *server) get(w http.ResponseWriter, r *http.Request, acceptedOnly bool) {
@@ -74,7 +77,7 @@ func (s *server) get(w http.ResponseWriter, r *http.Request, acceptedOnly bool) 
 		link, err := s.images.Link(r.Context(), rep.Image, rep.ID)
 		switch {
 		case err == nil:
-			im = image{State: "ok", URL: link}
+			im = image{State: "ok", URL: link.URL, DeletedOn: link.DeletedOn}
 		case !errors.Is(err, images.ErrNotFound):
 			internal(w, err)
 			return
@@ -167,16 +170,24 @@ var errTooRecent = errors.New("a report's upload form still works")
 
 // deletePerson is for someone who asks. It refuses while their newest report's
 // upload form still works, because a picture arriving after the delete would
-// have no record left to find it by.
+// have no record left to find it by. The log line lets the deletion be done
+// again on a table restored from backup (README).
 func (s *server) deletePerson(w http.ResponseWriter, r *http.Request) {
-	n, err := s.store.DeletePerson(r.Context(), r.PathValue("sub"), func(rep store.Summary) error {
-		if s.now().Before(rep.CreatedAt.Add(images.UploadTTL)) {
+	sub := r.PathValue("sub")
+	var retryAt time.Time
+	n, err := s.store.DeletePerson(r.Context(), sub, func(rep store.Summary) error {
+		if at := rep.CreatedAt.Add(images.UploadTTL); s.now().Before(at) {
+			retryAt = at
 			return errTooRecent
 		}
 		return s.images.DeleteAll(r.Context(), rep.ID)
 	})
+	if n > 0 { // also when a later one failed
+		line, _ := json.Marshal(map[string]any{"event": "REPORTS_DELETED", "sub": sub, "at": s.now().UTC()}) // can't fail
+		events.Print(string(line))
+	}
 	if errors.Is(err, errTooRecent) {
-		writeError(w, http.StatusConflict, "too_recent")
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "too_recent", "retry_at": retryAt})
 		return
 	}
 	if err != nil {
