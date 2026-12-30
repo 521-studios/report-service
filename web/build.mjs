@@ -1,6 +1,6 @@
 // Builds the button for other apps into ../dist: report.js, without React; the
-// screenshot code in a chunk of its own, loaded when the button is pressed; and
-// report.css. npm runs it when an app installs this repo. --serve also builds
+// screenshot code in a chunk of its own, loaded when the button is pressed;
+// admin.js, the admin page; and report.css, for both. npm runs it when an app installs this repo. --serve also builds
 // the demo page, with a pretend service, and serves it.
 import { fileURLToPath } from 'node:url'
 import { build, context } from 'esbuild'
@@ -28,7 +28,7 @@ if (process.argv.includes('--serve')) {
 } else {
   await build({
     ...shared,
-    entryPoints: { report: 'web/src/index.jsx' },
+    entryPoints: { report: 'web/src/index.jsx', admin: 'web/src/AdminPage.jsx' },
     outdir: 'dist',
     external: ['react', 'react-dom', 'react/jsx-runtime'],
   })

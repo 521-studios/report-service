@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./dist/report.js",
+    "./admin": "./dist/admin.js",
     "./style.css": "./dist/report.css",
     "./package.json": "./package.json"
   },

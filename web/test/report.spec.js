@@ -34,9 +34,12 @@ const uploaded = (page, points = []) => page.evaluate(async (points) => {
   const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height })
   const ink = canvas.getContext('2d')
   ink.drawImage(image, 0, 0)
+  const all = ink.getImageData(0, 0, image.width, image.height).data
+  let solid = true
+  for (let i = 3; i < all.length; i += 4) solid &&= all[i] === 255
   const bytes = new Uint8Array(await form.file.arrayBuffer())
   return {
-    names, type: form.file.type, declared: form['Content-Type'], width: image.width, height: image.height,
+    names, solid, type: form.file.type, declared: form['Content-Type'], width: image.width, height: image.height,
     text: Array.from(bytes, (b) => String.fromCharCode(b)).join(''),
     colours: points.map(([x, y]) => [...ink.getImageData(Math.floor(image.width * x), Math.floor(image.height * y), 1, 1).data].slice(0, 3)),
   }
@@ -64,7 +67,8 @@ test('sends the picture, the marks and where it happened', async ({ page }) => {
   const { width, height } = page.viewportSize()
   const scale = Math.min(await page.evaluate(() => window.devicePixelRatio), 2)
   const picture = await uploaded(page)
-  expect(picture).toMatchObject({ type: 'image/png', declared: 'image/png', width: width * scale, height: height * scale })
+  // The admin page takes anything see-through as a picture made by hand.
+  expect(picture).toMatchObject({ solid: true, type: 'image/png', declared: 'image/png', width: width * scale, height: height * scale })
   expect(picture.names.at(-1)).toBe('file') // S3 ignores what comes after it
   expect(body.marks[0].x / picture.width).toBeCloseTo(0.2, 1)
 })
@@ -360,7 +364,21 @@ test('a page with no colour of its own is sent as it looks: white', async ({ pag
   await note(page).fill('x')
   await send(page).click()
   await expect(page.getByText(/^Sent\./)).toBeVisible()
-  expect((await uploaded(page, [[0.005, 0.5]])).colours[0]).toEqual([255, 255, 255])
+  const picture = await uploaded(page, [[0.005, 0.5]])
+  expect(picture.colours[0]).toEqual([255, 255, 255])
+  expect(picture.solid).toBe(true)
+})
+
+test('my own see-through picture is sent on white', async ({ page }) => {
+  await open(page)
+  const base64 = await page.evaluate(() => Object.assign(document.createElement('canvas'), { width: 40, height: 20 }).toDataURL('image/png').split(',')[1])
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Use my own picture' }).click()
+  await (await chooser).setFiles({ name: 'clear.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') })
+  await note(page).fill('x')
+  await send(page).click()
+  await expect(page.getByText(/^Sent\./)).toBeVisible()
+  expect(await uploaded(page, [[0.5, 0.5]])).toMatchObject({ solid: true, width: 40, height: 20, colours: [[255, 255, 255]] })
 })
 
 test('a picture over 5 MB is made smaller', async ({ page }) => {
