@@ -52,6 +52,7 @@ type fakeImages struct {
 	stuck   string // DeleteAll fails for this id
 	copied  func() // runs after a copy, before the record changes
 	looking func() // runs as Link starts
+	looked  func() // runs once Link has found nothing
 }
 
 func (f *fakeImages) PresignUpload(_ context.Context, id, typ string) (images.Upload, error) {
@@ -65,6 +66,9 @@ func (f *fakeImages) Link(_ context.Context, folder, id string) (images.Link, er
 		return images.Link{}, f.err
 	}
 	if !f.have[folder+"/"+id] {
+		if f.looked != nil {
+			f.looked()
+		}
 		return images.Link{}, images.ErrNotFound
 	}
 	return images.Link{URL: "https://s3/" + folder + "/" + id, DeletedOn: "2027-04-06", SHA256: "sum of " + f.file}, nil
@@ -256,6 +260,20 @@ func TestClosedWhileOpening(t *testing.T) {
 	for _, want := range []string{"waiting", "ok"} {
 		if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["state"] != want {
 			t.Errorf("image: %v, want %s", im, want)
+		}
+	}
+	// Two admins at once: one looks just before a late picture lands, the other
+	// just after. The second one's stays.
+	id = g.do("7", "POST", "reports", body(`,"image_type":"image/png"`), 201)["id"].(string)
+	g.now = g.now.Add(images.Settled)
+	g.images.looked = func() {
+		g.images.looked = nil
+		g.images.have["open/"+id] = true
+		g.do(boss, "GET", "reports/"+id, "", 200)
+	}
+	for _, want := range []string{"waiting", "ok"} {
+		if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["state"] != want {
+			t.Errorf("two at once: %v, want %s", im, want)
 		}
 	}
 	// A picture that was seen and is gone isn't waited for.

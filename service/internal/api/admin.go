@@ -113,19 +113,22 @@ func (s *server) picture(ctx context.Context, rep store.Report) (image, error) {
 	case err != nil:
 		return image{}, err
 	}
-	pinned := rep.Picture
-	if pinned == "" {
-		pinned, err = s.store.Pin(ctx, rep.ID, rep.Image, found)
-	}
-	if err == nil && pinned != found && pinned != store.NoPicture {
-		err = s.store.Unpin(ctx, rep.ID, rep.Image, pinned)
+	was := rep.Picture
+	switch {
+	case was == "":
+		// Someone else opening it at this moment may have found another: ask again.
+		if was, err = s.store.Pin(ctx, rep.ID, rep.Image, found); err == nil && was != found {
+			return waiting, nil
+		}
+	case was != found:
+		found, err = store.NoPicture, s.store.Unpin(ctx, rep.ID, rep.Image, was)
 	}
 	switch {
-	case errors.Is(err, store.ErrMoved): // changed since we read it: ask again
+	case errors.Is(err, store.ErrMoved): // changed since we read it
 		return waiting, nil
 	case err != nil:
 		return image{}, err
-	case pinned != found || found == store.NoPicture:
+	case found == store.NoPicture:
 		return none, nil
 	}
 	return image{State: "ok", URL: link.URL, SHA256: found, DeletedOn: link.DeletedOn}, nil
