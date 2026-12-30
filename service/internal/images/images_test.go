@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -22,6 +23,7 @@ const png = "\x89PNG\r\n\x1a\n and the rest"
 type fakeS3 struct {
 	objects map[string]string // "bucket/key"
 	fail    bool
+	keep    bool // refuse deletes
 }
 
 func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -31,7 +33,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `<Error><Code>NoSuchKey</Code></Error>`)
 	}
 	switch {
-	case f.fail:
+	case f.fail, f.keep && r.Method == http.MethodDelete:
 		w.WriteHeader(http.StatusForbidden)
 		io.WriteString(w, `<Error><Code>AccessDenied</Code></Error>`)
 	case r.Method == http.MethodGet:
@@ -77,9 +79,15 @@ func TestPresignUpload(t *testing.T) {
 		t.Errorf("fields: %v", up.Fields)
 	}
 	raw, _ := base64.StdEncoding.DecodeString(up.Fields["policy"])
-	var policy struct{ Conditions []any }
+	var policy struct {
+		Conditions []any
+		Expiration time.Time
+	}
 	if err := json.Unmarshal(raw, &policy); err != nil {
 		t.Fatal(err)
+	}
+	if left := time.Until(policy.Expiration); left > UploadTTL || left < UploadTTL-time.Minute || UploadTTL != 5*time.Minute {
+		t.Errorf("the form lasts %v", left)
 	}
 	conditions, _ := json.Marshal(policy.Conditions)
 	for _, want := range []string{`["content-length-range",1,5242880]`, `{"Content-Type":"image/png"}`, `{"key":"open/r1"}`, `{"bucket":"b"}`} {
@@ -103,7 +111,8 @@ func TestLink(t *testing.T) {
 			continue
 		}
 		u, _ := url.Parse(link)
-		if q := u.Query(); u.Path != "/b/"+name || q.Get("response-content-type") != want || q.Get("X-Amz-Expires") != "300" {
+		if q := u.Query(); u.Path != "/b/"+name || q.Get("response-content-type") != want || q.Get("X-Amz-Expires") != "300" ||
+			q.Get("response-content-disposition") != "inline" || q.Get("response-cache-control") != "private, no-store" {
 			t.Errorf("%s: %s", name, link)
 		}
 	}
@@ -114,6 +123,10 @@ func TestLink(t *testing.T) {
 		if _, left := f.objects["b/open/"+id]; left {
 			t.Errorf("%s wasn't deleted", id)
 		}
+	}
+	f.objects["b/open/svg"], f.keep = "<svg/>", true
+	if _, err := s.Link(t.Context(), Open, "svg"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("a wrong file we can't delete is an error: %v", err)
 	}
 	f.fail = true
 	if _, err := s.Link(t.Context(), Open, "png"); err == nil || errors.Is(err, ErrNotFound) {
@@ -140,6 +153,9 @@ func TestCopyAndDelete(t *testing.T) {
 		t.Errorf("delete all: %v %v", err, f.objects)
 	}
 	f.fail = true
+	if err := s.CopyToClosed(t.Context(), "r1"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("a refused copy must not look like a missing image: %v", err)
+	}
 	if s.DeleteAll(t.Context(), "r1") == nil {
 		t.Error("a failed delete must be an error")
 	}

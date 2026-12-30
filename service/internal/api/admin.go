@@ -163,12 +163,22 @@ func conflict(w http.ResponseWriter, now store.Status) {
 	writeJSON(w, http.StatusConflict, map[string]any{"error": "status_changed", "status": now})
 }
 
-// deletePerson is for someone who asks. The index it reads can be a moment
-// behind, so a report sent seconds ago may need a second run.
+var errTooRecent = errors.New("a report's upload form still works")
+
+// deletePerson is for someone who asks. It refuses while their newest report's
+// upload form still works, because a picture arriving after the delete would
+// have no record left to find it by.
 func (s *server) deletePerson(w http.ResponseWriter, r *http.Request) {
-	n, err := s.store.DeletePerson(r.Context(), r.PathValue("sub"), func(id string) error {
-		return s.images.DeleteAll(r.Context(), id)
+	n, err := s.store.DeletePerson(r.Context(), r.PathValue("sub"), func(rep store.Summary) error {
+		if s.now().Before(rep.CreatedAt.Add(images.UploadTTL)) {
+			return errTooRecent
+		}
+		return s.images.DeleteAll(r.Context(), rep.ID)
 	})
+	if errors.Is(err, errTooRecent) {
+		writeError(w, http.StatusConflict, "too_recent")
+		return
+	}
 	if err != nil {
 		internal(w, err)
 		return

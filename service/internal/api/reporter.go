@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -16,13 +17,17 @@ import (
 )
 
 const (
-	maxNote     = 5000
-	maxMarks    = 100
-	maxLabel    = 200
-	maxDetail   = 300 // version, page, screen, browser and the ids
-	mineLimit   = 50
-	dayLimitLog = "REPORT_DAILY_LIMIT" // the alarm's metric filter matches this
+	maxNote   = 5000
+	maxMarks  = 100
+	maxLabel  = 200
+	maxDetail = 300 // version, page, screen, browser and the ids
+	mineLimit = 50
+	// The alarm's metric filter wants this whole line as JSON ($.event), so
+	// caller text quoted inside another log line can't raise it.
+	dayLimitEvent = `{"event":"REPORT_DAILY_LIMIT"}`
 )
+
+var events = log.New(os.Stdout, "", 0)
 
 var apps = []string{"lets-roll", "encounter-builder", "party-treasure", "monster-lab"}
 
@@ -76,10 +81,10 @@ func drawable(m store.Mark) bool {
 	return false
 }
 
-// all wants every number set and of a size a screen could have, which
-// DynamoDB can also store.
+// all wants every number set and within what DynamoDB can store: it refuses
+// anything nearer zero than 1e-130.
 func all(ns []*float64) bool {
-	return !slices.ContainsFunc(ns, func(n *float64) bool { return n == nil || math.Abs(*n) > 1e6 })
+	return !slices.ContainsFunc(ns, func(n *float64) bool { return n == nil || math.Abs(*n) > 1e6 || *n != 0 && math.Abs(*n) < 1e-100 })
 }
 
 func none(ns []*float64) bool {
@@ -125,7 +130,7 @@ func (s *server) create(w http.ResponseWriter, r *http.Request, u auth.User) {
 	case errors.Is(err, store.ErrPersonLimit):
 		writeError(w, http.StatusTooManyRequests, "daily_limit")
 	case errors.Is(err, store.ErrDayLimit):
-		log.Printf("%s: the day's %d reports are used up", dayLimitLog, store.PerDay)
+		events.Print(dayLimitEvent)
 		writeError(w, http.StatusTooManyRequests, "service_daily_limit")
 	case err != nil:
 		internal(w, err)
@@ -134,13 +139,14 @@ func (s *server) create(w http.ResponseWriter, r *http.Request, u auth.User) {
 	}
 }
 
-// pathOnly keeps a page's path: a query string can hold tokens.
+// pathOnly keeps a page's path, still escaped: a query string can hold tokens,
+// and unescaping %3F would make one.
 func pathOnly(page string) string {
 	u, err := url.Parse(page)
 	if err != nil {
 		return ""
 	}
-	return u.Path
+	return u.EscapedPath()
 }
 
 func detail(s string) string {

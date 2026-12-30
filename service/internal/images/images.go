@@ -138,7 +138,7 @@ func (s *Store) DeleteAll(ctx context.Context, id string) error {
 
 func (s *Store) delete(ctx context.Context, key string) error {
 	if _, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &key}); err != nil {
-		return fmt.Errorf("images: delete: %w", err)
+		return fmt.Errorf("images: delete %s: %w", key, err)
 	}
 	return nil
 }

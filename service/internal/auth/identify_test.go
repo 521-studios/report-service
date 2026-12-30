@@ -11,7 +11,7 @@ import (
 
 const spa = "encounter-builder-web-test"
 
-func identifier(t *testing.T) (Identifier, func(func(*jwt.Builder) *jwt.Builder) string) {
+func identifier(t *testing.T) (Identifier, *testProvider, func(func(*jwt.Builder) *jwt.Builder) string) {
 	tp := newTestProvider(t)
 	t.Cleanup(tp.close)
 	mint := func(with func(*jwt.Builder) *jwt.Builder) string {
@@ -19,12 +19,12 @@ func identifier(t *testing.T) (Identifier, func(func(*jwt.Builder) *jwt.Builder)
 			return with(b.Audience([]string{spa}).JwtID("ab12").Expiration(time.Now().Add(5 * time.Minute)))
 		})
 	}
-	return Identifier{Verifier: tp.verifier(t), UserAudiences: []string{spa}, ServiceAudience: "report-test-svc"}, mint
+	return Identifier{Verifier: tp.verifier(t), UserAudiences: []string{spa}, ServiceAudience: "report-test-svc"}, tp, mint
 }
 
 func TestUser(t *testing.T) {
 	t.Parallel()
-	id, mint := identifier(t)
+	id, tp, mint := identifier(t)
 	claim := func(kv ...any) string {
 		return mint(func(b *jwt.Builder) *jwt.Builder {
 			for i := 0; i < len(kv); i += 2 {
@@ -52,6 +52,7 @@ func TestUser(t *testing.T) {
 		{"service token in a user header", mint(func(b *jwt.Builder) *jwt.Builder { return b.Audience([]string{"report-test-svc"}) }), User{}},
 		{"no sub", mint(func(b *jwt.Builder) *jwt.Builder { return b.Subject("") }), User{}},
 		{"expired", mint(func(b *jwt.Builder) *jwt.Builder { return b.Expiration(time.Now().Add(-time.Hour)) }), User{}},
+		{"no exp", tp.mintNoExp(t, spa, ""), User{}},
 		{"garbage", "nope", User{}},
 		{"none", "", User{}},
 	} {
@@ -78,7 +79,7 @@ func TestUser(t *testing.T) {
 
 func TestService(t *testing.T) {
 	t.Parallel()
-	id, mint := identifier(t)
+	id, tp, mint := identifier(t)
 	svc := func(aud, scope string, ttl time.Duration) string {
 		return mint(func(b *jwt.Builder) *jwt.Builder {
 			return b.Audience([]string{aud}).Claim("scope", scope).Expiration(time.Now().Add(ttl))
@@ -93,6 +94,7 @@ func TestService(t *testing.T) {
 		{"a user's token", svc(spa, "rpt:submit", 5*time.Minute), refused},
 		{"lives too long", svc("report-test-svc", "rpt:submit", 6*time.Minute), refused},
 		{"expired", svc("report-test-svc", "rpt:submit", -time.Hour), refused},
+		{"no exp", tp.mintNoExp(t, "report-test-svc", "rpt:submit"), refused},
 		{"none", "", refused},
 	} {
 		r := httptest.NewRequest("GET", "/", nil)

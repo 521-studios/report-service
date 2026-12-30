@@ -471,12 +471,12 @@ func TestLiveProvider_JWKSLoads(t *testing.T) {
 	}
 }
 
-// mintNoExp signs a service-shaped token with no exp claim at all (jwx would
-// otherwise accept it as never expiring).
-func (tp *testProvider) mintNoExp(t *testing.T, aud string) string {
+// mintNoExp signs a token with no exp claim at all, which jwx would accept as
+// never expiring.
+func (tp *testProvider) mintNoExp(t *testing.T, aud, scope string) string {
 	t.Helper()
-	tok, err := jwt.NewBuilder().Issuer(tp.issuer).Subject("lets-roll-test").Audience([]string{aud}).
-		IssuedAt(time.Now()).Claim("scope", "mem:read").Build()
+	tok, err := jwt.NewBuilder().Issuer(tp.issuer).Subject("42").Audience([]string{aud}).JwtID("ab12").
+		IssuedAt(time.Now()).Claim("scope", scope).Build()
 	if err != nil {
 		t.Fatalf("build token: %v", err)
 	}

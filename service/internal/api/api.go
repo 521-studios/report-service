@@ -43,7 +43,7 @@ type Store interface {
 	HasUnread(ctx context.Context, sub string) (bool, error)
 	Move(ctx context.Context, id string, from, to store.Status, reply, image string) error
 	Seen(ctx context.Context, sub, id string) error
-	DeletePerson(ctx context.Context, sub string, before func(id string) error) (int, error)
+	DeletePerson(ctx context.Context, sub string, before func(store.Summary) error) (int, error)
 	Block(ctx context.Context, sub string) error
 	Unblock(ctx context.Context, sub string) error
 }
@@ -199,7 +199,7 @@ func (s *server) admin(next http.HandlerFunc) http.HandlerFunc {
 // if the issuer's keys couldn't be fetched. Never 502/503/504: lets-roll's
 // CloudFront swaps those for its HTML maintenance page.
 func refuse(w http.ResponseWriter, err error) {
-	log.Printf("auth: %v", err)
+	log.Printf("auth: %q", err.Error()) // it can quote the caller's token
 	var se *auth.ScopeError
 	switch {
 	case errors.Is(err, auth.ErrUnavailable):
@@ -248,6 +248,6 @@ func invalid(w http.ResponseWriter, why string) {
 }
 
 func internal(w http.ResponseWriter, err error) {
-	log.Printf("error: %v", err)
+	log.Printf("error: %q", err.Error())
 	writeError(w, http.StatusInternalServerError, "internal")
 }

@@ -1,14 +1,21 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/521studios/report-service/internal/dynamotest"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 var day = time.Date(2027, 1, 5, 12, 0, 0, 0, time.UTC)
@@ -90,8 +97,82 @@ func TestPersonLimitInParallel(t *testing.T) {
 		wg.Go(func() { _ = s.Create(ctx, report("7", day)) })
 	}
 	wg.Wait()
-	if n, err := s.CountNew(ctx); err != nil || n > PerPerson {
+	if n, err := s.CountNew(ctx); err != nil || n > PerPerson || n == 0 {
 		t.Errorf("%d stored (%v), limit %d", n, err, PerPerson)
+	}
+}
+
+// scripted is a store whose every call gets the next answer, and the last one
+// again after that. It counts the calls.
+func scripted(t *testing.T, answers ...string) (*Store, *int) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		a := answers[min(calls, len(answers)-1)]
+		calls++
+		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+		if strings.Contains(a, "__type") {
+			w.WriteHeader(http.StatusBadRequest)
+		}
+		io.WriteString(w, a)
+	}))
+	t.Cleanup(srv.Close)
+	return &Store{Table: "t", DB: dynamodb.New(dynamodb.Options{
+		BaseEndpoint: &srv.URL, Region: "us-east-2", RetryMaxAttempts: 1,
+		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+			return aws.Credentials{AccessKeyID: "a", SecretAccessKey: "s"}, nil
+		}),
+	})}, &calls
+}
+
+const (
+	busy    = `{"__type":"com.amazonaws.dynamodb.v20120810#TransactionCanceledException","CancellationReasons":[{"Code":"None"},{"Code":"None"},{"Code":"TransactionConflict"},{"Code":"None"}]}`
+	refused = `{"__type":"com.amazon.coral.service#AccessDeniedException","message":"no"}`
+)
+
+func TestCreateRetriesOnlyConflicts(t *testing.T) {
+	s, calls := scripted(t, busy, busy, "{}")
+	if err := s.Create(t.Context(), report("7", day)); err != nil || *calls != 3 {
+		t.Errorf("two conflicts: %v after %d calls", err, *calls)
+	}
+	s, calls = scripted(t, busy)
+	if err := s.Create(t.Context(), report("7", day)); !errors.Is(err, errTransactBusy) || *calls != 5 {
+		t.Errorf("always busy: %v after %d calls", err, *calls)
+	}
+	s, calls = scripted(t, refused)
+	if err := s.Create(t.Context(), report("7", day)); err == nil || *calls != 1 {
+		t.Errorf("refused: %v after %d calls", err, *calls)
+	}
+}
+
+// DynamoDB answers a long query in pages.
+func TestReadsEveryPage(t *testing.T) {
+	const more = `{"Count":2,"Items":[],"LastEvaluatedKey":{"pk":{"S":"REPORT#a"}}}`
+	s, calls := scripted(t, more, `{"Count":3,"Items":[]}`)
+	if n, err := s.CountNew(t.Context()); err != nil || n != 5 || *calls != 2 {
+		t.Errorf("count: %d, %v after %d calls", n, err, *calls)
+	}
+	s, calls = scripted(t, more, `{"Count":0,"Items":[]}`)
+	if _, err := s.DeletePerson(t.Context(), "7", func(Summary) error { return nil }); err != nil || *calls != 2 {
+		t.Errorf("delete person: %v after %d calls", err, *calls)
+	}
+}
+
+// A database error must reach the caller from every method.
+func TestErrorsSurface(t *testing.T) {
+	s, _ := scripted(t, refused)
+	ctx := t.Context()
+	_, get := s.Get(ctx, "a")
+	_, list := s.List(ctx, New, "", 1)
+	_, count := s.CountNew(ctx)
+	_, unread := s.HasUnread(ctx, "7")
+	_, person := s.DeletePerson(ctx, "7", func(Summary) error { return nil })
+	for name, err := range map[string]error{
+		"get": get, "list": list, "count": count, "unread": unread, "delete person": person, "seen": s.Seen(ctx, "7", "a"),
+		"move": s.Move(ctx, "a", New, Accepted, "", ""), "block": s.Block(ctx, "7"), "unblock": s.Unblock(ctx, "7"),
+	} {
+		if err == nil || errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -105,6 +186,10 @@ func TestDayLimit(t *testing.T) {
 	}
 	if n, _ := s.CountNew(ctx); n != PerDay {
 		t.Errorf("%d stored", n)
+	}
+	count, err := s.DB.GetItem(ctx, &dynamodb.GetItemInput{TableName: &s.Table, Key: key("LIMIT#" + day.UTC().Format(time.DateOnly))})
+	if want := fmt.Sprint(day.Add(72 * time.Hour).Unix()); err != nil || count.Item["ttl"].(*types.AttributeValueMemberN).Value != want {
+		t.Errorf("the count expires at %v, %v, want %s", count, err, want)
 	}
 	// The refused report didn't use up its sender's own count.
 	out, err := s.Mine(ctx, "new", 5)
@@ -183,11 +268,11 @@ func TestDeletePerson(t *testing.T) {
 	create(t, s, report("7", day))
 	other := create(t, s, report("8", day))
 	boom := errors.New("boom")
-	if n, err := s.DeletePerson(ctx, "7", func(string) error { return boom }); n != 0 || !errors.Is(err, boom) {
+	if n, err := s.DeletePerson(ctx, "7", func(Summary) error { return boom }); n != 0 || !errors.Is(err, boom) {
 		t.Errorf("image failure: %d %v", n, err)
 	}
 	var images []string
-	n, err := s.DeletePerson(ctx, "7", func(id string) error { images = append(images, id); return nil })
+	n, err := s.DeletePerson(ctx, "7", func(r Summary) error { images = append(images, r.ID); return nil })
 	if n != 2 || err != nil || len(images) != 2 {
 		t.Errorf("got %d %v %v, want 2", n, err, images)
 	}

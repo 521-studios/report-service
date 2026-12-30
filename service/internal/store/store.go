@@ -153,7 +153,7 @@ func (s *Store) Create(ctx context.Context, r Report) error {
 		select {
 		case <-time.After(time.Duration(try) * 50 * time.Millisecond):
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("%w: %w", err, ctx.Err())
 		}
 	}
 }
@@ -331,9 +331,9 @@ func (s *Store) Seen(ctx context.Context, sub, id string) error {
 }
 
 // DeletePerson deletes every report a person sent and returns how many.
-// before runs for each one first (it deletes the image), so a failure leaves
-// the record, and running it again finishes the job.
-func (s *Store) DeletePerson(ctx context.Context, sub string, before func(id string) error) (int, error) {
+// before runs for each one first, newest first (it deletes the image), so a
+// failure leaves the record, and running it again finishes the job.
+func (s *Store) DeletePerson(ctx context.Context, sub string, before func(Summary) error) (int, error) {
 	n := 0
 	for p := dynamodb.NewQueryPaginator(s.DB, s.bySub(sub)); p.HasMorePages(); {
 		out, err := p.NextPage(ctx)
@@ -345,7 +345,7 @@ func (s *Store) DeletePerson(ctx context.Context, sub string, before func(id str
 			if err != nil {
 				return n, err
 			}
-			if err := before(r.ID); err != nil {
+			if err := before(r); err != nil {
 				return n, err
 			}
 			if _, err := s.DB.DeleteItem(ctx, &dynamodb.DeleteItemInput{TableName: &s.Table, Key: key("REPORT#" + r.ID)}); err != nil {
