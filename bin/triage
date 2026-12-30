@@ -24,7 +24,11 @@ client=report-triage-$env
 # Neither the secret nor the token goes on a command line.
 secret=$(aws secretsmanager get-secret-value --region us-east-2 --secret-id "auth-service/$env/clients/$client" --query SecretString --output text)
 answer=$(jq -j '"grant_type=client_credentials&scope=rpt:triage&client_id=\(.client_id)&client_secret=\(.client_secret)"' <<<"$secret" |
-  curl -sS --fail-with-body --max-time 30 --data-binary @- "https://auth.$domain/oauth/token") || { echo "no token: $answer" >&2; exit 1; }
+  curl -sS --fail-with-body --max-time 30 --data-binary @- "https://auth.$domain/oauth/token") || {
+  # Not the whole answer: one cut short can hold the token.
+  jq -r '"no token: \(.error) \(.error_description // "")"' <<<"$answer" >&2 2>/dev/null || echo "no token" >&2
+  exit 1
+}
 token=$(jq -er '.access_token // empty' <<<"$answer") || { echo "the token answer had no access_token" >&2; exit 1; }
 call() { # <path> [json body]
   printf 'header = "X-Service-Token: %s"\n' "$token" |
@@ -44,13 +48,13 @@ case $cmd in
     report=$(call "reports/$id") || { echo "$report" >&2; exit 1; }
     url=$(jq -r '.image.url // empty' <<<"$report") failed=
     if [[ $url ]]; then
-      file=$(mktemp -t "report-$id-XXXX")
+      file=$(mktemp -t "report-$id-XXXX"); trap 'rm -f "${file:?}"' EXIT
       type=$(curl -sS --fail --max-time 60 --max-filesize 5242880 -o "$file" -w '%{content_type}' "$url") || type="download failed"
       if [[ $type =~ ^image/(png|jpeg|webp)$ ]]; then
         mv "$file" "$file.${type#image/}"
         echo "picture: $file.${type#image/} (deleted from the service on $(jq -r .image.deleted_on <<<"$report"); delete this copy when you're done)"
       else
-        rm -f "${file:?}"; failed=1
+        failed=1
         echo "no picture saved: $type" >&2
       fi
     fi
