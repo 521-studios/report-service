@@ -42,6 +42,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			missing()
 			return
 		}
+		w.Header().Set("Content-Type", "text/html") // what the sender claimed
 		io.WriteString(w, body)
 	case r.Method == http.MethodPut:
 		body, ok := f.objects[r.Header.Get("X-Amz-Copy-Source")]
@@ -156,7 +157,7 @@ func TestCopyAndDelete(t *testing.T) {
 	if err := s.CopyToClosed(t.Context(), "r1"); err == nil || errors.Is(err, ErrNotFound) {
 		t.Errorf("a refused copy must not look like a missing image: %v", err)
 	}
-	if s.DeleteAll(t.Context(), "r1") == nil {
+	if err := s.DeleteAll(t.Context(), "r1"); err == nil || !strings.Contains(err.Error(), "/r1") {
 		t.Error("a failed delete must be an error")
 	}
 }

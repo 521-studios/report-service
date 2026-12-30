@@ -155,6 +155,10 @@ func TestReadsEveryPage(t *testing.T) {
 	if _, err := s.DeletePerson(t.Context(), "7", func(Summary) error { return nil }); err != nil || *calls != 2 {
 		t.Errorf("delete person: %v after %d calls", err, *calls)
 	}
+	s, _ = scripted(t, `{"Count":1,"Items":[{"pk":{"S":"REPORT#a"},"id":{"S":"a"}}]}`, refused)
+	if n, err := s.DeletePerson(t.Context(), "7", func(Summary) error { return nil }); err == nil || n != 0 {
+		t.Errorf("a refused delete: %d, %v", n, err)
+	}
 }
 
 // A database error must reach the caller from every method.

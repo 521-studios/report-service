@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -179,7 +180,9 @@ func TestCreateAndRead(t *testing.T) {
 	g.images.have["open/"+id] = true
 	state("ok")
 	delete(g.images.have, "open/"+id)
-	g.now = g.now.Add(images.UploadTTL)
+	g.now = g.now.Add(images.UploadTTL - time.Second)
+	state("waiting")
+	g.now = g.now.Add(time.Second)
 	state("none")
 	g.images.err = errors.New("S3 is down")
 	g.do(boss, "GET", "reports/"+id, "", 500)
@@ -268,7 +271,7 @@ func TestLimitsAndBlock(t *testing.T) {
 	if out := g.do("8", "POST", "reports", body(""), 429); out["error"] != "service_daily_limit" {
 		t.Errorf("everyone's limit: %v", out)
 	}
-	if out.String() != dayLimitEvent+"\n" {
+	if out.String() != `{"event":"REPORT_DAILY_LIMIT"}`+"\n" { // terraform's filter matches this
 		t.Errorf("the alarm's line: %q", out.String())
 	}
 	g.now = g.now.Add(24 * time.Hour)
@@ -319,7 +322,7 @@ func TestAnswer(t *testing.T) {
 	if mine["reply"] != "Fixed in 1.3" || mine["status"] != "fixed" || mine["unread"] != true || mine["note"] != nil {
 		t.Errorf("mine: %v", mine)
 	}
-	seen := `{"ids":[` + strings.Repeat(`"x",`, mineLimit-1) + `"` + id + `"]}`
+	seen := `{"ids":[` + strings.Repeat(`"x",`, 49) + `"` + id + `"]}`
 	g.do("8", "POST", "mine/seen", seen, 204)
 	if out := g.do("7", "GET", "summary", "", 200); out["unread"] != true {
 		t.Error("someone else cleared the dot")
@@ -468,13 +471,28 @@ func TestListPages(t *testing.T) {
 	}
 }
 
+// An error can quote a stranger's token: it must not start a log line of its
+// own, which the alarm's filter could match.
+func TestErrorsStayOnOneLogLine(t *testing.T) {
+	var out strings.Builder
+	log.SetOutput(&out)
+	defer log.SetOutput(os.Stderr)
+	err := errors.New("bad kid\n" + dayLimitEvent + "\n")
+	refuse(httptest.NewRecorder(), err)
+	internal(httptest.NewRecorder(), err)
+	if strings.Count(out.String(), "\n") != 2 {
+		t.Errorf("logged: %s", out.String())
+	}
+}
+
 func TestDeletePerson(t *testing.T) {
 	g := newRig(t)
 	id, other := g.send("7"), g.send("8")
+	g.now = g.now.Add(images.UploadTTL - time.Second)
 	if out := g.do(boss, "DELETE", "people/7/reports", "", 409); out["error"] != "too_recent" {
 		t.Errorf("while the form works: %v", out)
 	}
-	g.now = g.now.Add(images.UploadTTL)
+	g.now = g.now.Add(time.Second)
 	g.images.err = errors.New("S3 is down")
 	g.do(boss, "DELETE", "people/7/reports", "", 500)
 	g.images.err = nil
