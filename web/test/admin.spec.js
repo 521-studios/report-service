@@ -104,9 +104,28 @@ test('a picture that is late, missing or lost is said', async ({ page }) => {
   await expect(button(page, 'Accept')).toBeEnabled()
 })
 
+test('a slow picture says it is loading', async ({ page }) => {
+  // The demo's pictures are data: links, so hold the page's own fetch of one.
+  await page.addInitScript(() => {
+    const real = window.fetch
+    window.fetch = async (...args) => { if (String(args[0]).startsWith('data:')) await new Promise((go) => { window.arrive = go }); return real(...args) }
+  })
+  await page.goto('/?page&report=r1')
+  await expect(page.getByText('Loading the picture…')).toBeVisible()
+  await expect(button(page, 'Full size')).toBeHidden()
+  await expect(button(page, 'Accept')).toBeDisabled()
+  await page.evaluate(() => window.arrive())
+  await expect(button(page, 'Full size')).toBeVisible()
+  await expect(page.getByText('Loading the picture…')).toHaveCount(0)
+  await page.goto('/?page&report=f1')
+  await expect(button(page, 'Open again')).toBeDisabled()
+  await page.evaluate(() => window.arrive())
+  await expect(button(page, 'Open again')).toBeEnabled()
+})
+
 test('a file that is not the picture the service recorded is never shown', async ({ page }) => {
   await page.goto('/?page&report=r1&swapped')
-  await expect(page.getByText("The picture didn't load.")).toBeVisible()
+  await expect(page.getByText("This isn't the picture the service recorded, so it isn't shown.")).toBeVisible()
   await expect(page.getByRole('img')).toHaveCount(0)
   await expect(button(page, 'Accept')).toBeDisabled()
   await expect(button(page, 'Decline')).toBeEnabled()

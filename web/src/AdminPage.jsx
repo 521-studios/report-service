@@ -25,7 +25,7 @@ function Picture({ report, busy, onShown, onRetry }) {
   const marks = report.marks?.map((mark) => mark.type === 'text' ? { ...mark, text: visible(mark.text) } : mark)
   const [size, setSize] = useState(null)
   const [url, setUrl] = useState(null)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState(null)
   const [plain, setPlain] = useState(false)
   const [full, setFull] = useState(false)
   const labels = marks?.filter((mark) => mark.type === 'text').map((mark) => mark.text) ?? []
@@ -37,7 +37,7 @@ function Picture({ report, busy, onShown, onRetry }) {
     let gone = false, made
     getPicture(image).then((blob) => { if (!gone) setUrl(made = URL.createObjectURL(blob)) }, (failure) => {
       console.error('report a problem: could not show a picture', failure)
-      if (!gone) setFailed(true)
+      if (!gone) setFailed(failure.message)
     })
     return () => { gone = true; URL.revokeObjectURL(made) }
   }, [image.sha256])
@@ -45,7 +45,7 @@ function Picture({ report, busy, onShown, onRetry }) {
   if (image.state !== 'ok' || failed) {
     return (
       <div className='Report521__nopicture'>
-        <p>{failed ? "The picture didn't load." : image.state === 'waiting' ? "The picture hasn't come yet. You can accept once it has, or a few minutes after the report was sent." : 'No picture.'}</p>
+        <p>{failed ?? (image.state === 'waiting' ? "The picture hasn't come yet. You can accept once it has, or a few minutes after the report was sent." : 'No picture.')}</p>
         {(failed || image.state === 'waiting') && <button type='button' disabled={busy} onClick={onRetry}>Try again</button>}
         <Labels labels={labels} />
       </div>
@@ -53,14 +53,15 @@ function Picture({ report, busy, onShown, onRetry }) {
   }
   return (
     <figure className='Report521__shot'>
-      <div className='Report521__tools'>
+      {!size && <p role='status'>Loading the picture…</p>}
+      <div className='Report521__tools' hidden={!size}>
         {marks?.length > 0 && <button type='button' aria-pressed={plain} onClick={() => setPlain(!plain)}>Hide the drawing</button>}
         <button type='button' aria-pressed={full} onClick={() => setFull(!full)}>Full size</button>
         {image.deleted_on && <p>This picture is deleted on {utcDay.format(new Date(image.deleted_on))}.</p>}
       </div>
       <div className='Report521__scroll' data-full={full || undefined} tabIndex={full ? 0 : undefined}>
         <div className='Report521__picture' style={size && { '--wide': `${size.width}px`, '--shape': size.width / size.height }}>
-          {url && <img src={url} alt='What the person saw' onError={() => setFailed(true)}
+          {url && <img src={url} alt='What the person saw' onError={() => setFailed("The picture didn't load.")}
             onLoad={({ target }) => { setSize({ width: target.naturalWidth, height: target.naturalHeight }); onShown() }} />}
           {size && !plain && marks?.length > 0 && <Marks marks={marks} size={size} role='img' aria-label='The drawing on it' />}
         </div>
