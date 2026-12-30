@@ -40,7 +40,9 @@ const inbox = [
 let race = ask.has('race')
 let lost = ask.has('lostpicture') ? 2 : 0 // StrictMode reads a report twice
 
-function adminAnswer(path, body) {
+const sha256 = async (text) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, '0')).join('')
+
+async function adminAnswer(path, body) {
   const url = new URL(path, 'http://demo')
   if (ask.has('refused')) return answer({ error: 'admin_only' }, 403)
   if (url.pathname === '/reports') {
@@ -52,7 +54,9 @@ function adminAnswer(path, body) {
   const report = inbox.find((r) => r.id === url.pathname.split('/')[2])
   if (!report) return answer({ error: 'report_not_found' }, 404)
   if (!body) {
-    const image = lost-- > 0 ? { ...report.image, url: '/gone.png' } : report.image
+    const image = { ...report.image }
+    if (image.url) image.sha256 = await sha256(ask.has('swapped') ? 'another file' : decodeURIComponent(image.url.split(',')[1]))
+    if (lost-- > 0) image.url = '/gone.png'
     return answer({ ...report, image })
   }
   if (race) { race = false; Object.assign(report, { status: 'declined', reply: 'Not this time.' }) }

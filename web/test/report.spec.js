@@ -106,6 +106,26 @@ test('covered parts are gone from the file, and covers are never sent as marks',
   expect((await sent(page))[0].marks).toEqual([])
 })
 
+test('a stroke ends where it was lifted, even if the page was too busy to follow', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Cover', exact: true }).click()
+  await marks(page).evaluate(async (svg) => {
+    svg.setPointerCapture = () => {} // it refuses a made-up pointer
+    const { left, top, width, height } = svg.getBoundingClientRect()
+    const send = (type, x, y) => svg.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 7, button: 0, clientX: left + width * x, clientY: top + height * y }))
+    send('pointerdown', 0.2, 0.2)
+    await Promise.resolve() // React has seen it, but nothing after it is drawn before the lift
+    send('pointermove', 0.4, 0.4)
+    send('pointermove', 0.8, 0.6)
+    send('pointerup', 0.8, 0.6)
+  })
+  const cover = page.locator('.Report521__marks rect').last()
+  await expect(cover).toBeVisible()
+  const [box, all] = [await cover.boundingBox(), await marks(page).boundingBox()]
+  expect(box.width / all.width).toBeCloseTo(0.6, 1)
+  expect(box.height / all.height).toBeCloseTo(0.4, 1)
+})
+
 test('Undo takes a cover back', async ({ page }) => {
   await open(page)
   await drag(page, 'Cover', [0.1, 0.1], [0.9, 0.4])
