@@ -93,11 +93,13 @@ func (s *server) get(w http.ResponseWriter, r *http.Request, acceptedOnly bool) 
 
 // picture shows a report's picture and pins it: the first one seen is the only
 // one ever shown. The sender's upload can still finish minutes after an admin
-// has accepted the report, and would otherwise swap what they approved.
+// has accepted the report, and would otherwise swap what they approved. Once
+// another file has been in its place the report has no picture for good, or the
+// first could come back after an admin accepted it as having none.
 // The link can still hold another file for a moment, so whoever opens it checks
 // SHA256: the admin page before it shows the picture, and bin/triage.
 func (s *server) picture(ctx context.Context, rep store.Report) (image, error) {
-	none := image{State: "none"}
+	none, waiting := image{State: "none"}, image{State: "waiting"}
 	if rep.Image == "" || rep.Picture == store.NoPicture {
 		return none, nil
 	}
@@ -105,23 +107,25 @@ func (s *server) picture(ctx context.Context, rep store.Report) (image, error) {
 	found := link.SHA256
 	switch {
 	case errors.Is(err, images.ErrNotFound) && rep.Picture == "" && s.now().Before(rep.CreatedAt.Add(images.Settled)):
-		return image{State: "waiting"}, nil
+		return waiting, nil
 	case errors.Is(err, images.ErrNotFound):
-		found = store.NoPicture
+		found, err = store.NoPicture, nil
 	case err != nil:
 		return image{}, err
 	}
 	pinned := rep.Picture
 	if pinned == "" {
 		pinned, err = s.store.Pin(ctx, rep.ID, rep.Image, found)
-		if errors.Is(err, store.ErrMoved) { // closed since we read it: ask again
-			return image{State: "waiting"}, nil
-		}
-		if err != nil {
-			return image{}, err
-		}
 	}
-	if pinned != found || found == store.NoPicture {
+	if err == nil && pinned != found && pinned != store.NoPicture {
+		err = s.store.Unpin(ctx, rep.ID, rep.Image, pinned)
+	}
+	switch {
+	case errors.Is(err, store.ErrMoved): // changed since we read it: ask again
+		return waiting, nil
+	case err != nil:
+		return image{}, err
+	case pinned != found || found == store.NoPicture:
 		return none, nil
 	}
 	return image{State: "ok", URL: link.URL, SHA256: found, DeletedOn: link.DeletedOn}, nil

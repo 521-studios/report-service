@@ -343,6 +343,27 @@ func (s *Store) Pin(ctx context.Context, id, folder, picture string) (string, er
 	return rep.Picture, err
 }
 
+// Unpin gives a report no picture, for good, once the one it had is gone or
+// replaced. It is ErrMoved if the report no longer has that one, in folder.
+func (s *Store) Unpin(ctx context.Context, id, folder, picture string) error {
+	_, err := s.DB.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: &s.Table, Key: key("REPORT#" + id),
+		UpdateExpression:    aws.String("SET picture = :none"),
+		ConditionExpression: aws.String("image = :folder AND picture = :picture"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":none": str(NoPicture), ":folder": str(folder), ":picture": str(picture),
+		},
+	})
+	var failed *types.ConditionalCheckFailedException
+	switch {
+	case errors.As(err, &failed):
+		return ErrMoved
+	case err != nil:
+		return fmt.Errorf("store: unpin: %w", err)
+	}
+	return nil
+}
+
 // Seen clears the dot on a person's own report. Someone else's, or one that
 // is gone, is ignored.
 func (s *Store) Seen(ctx context.Context, sub, id string) error {

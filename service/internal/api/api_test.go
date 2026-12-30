@@ -209,8 +209,9 @@ func TestCreateAndRead(t *testing.T) {
 	if im := g.do(triage, "GET", "reports/"+id, "", 200)["image"].(map[string]any); len(im) != 1 || im["state"] != "none" {
 		t.Errorf("a swapped picture reached the script: %v", im)
 	}
+	// ... and the first can't come back: an admin may have accepted it as having none.
 	g.images.file = ""
-	state("ok")
+	state("none")
 
 	// None had come when an admin looked, so none ever does.
 	late := g.do("7", "POST", "reports", body(`,"image_type":"image/png"`), 201)["id"].(string)
@@ -221,8 +222,9 @@ func TestCreateAndRead(t *testing.T) {
 	if im := g.do(triage, "GET", "reports/"+late, "", 200)["image"].(map[string]any); im["state"] != "none" {
 		t.Errorf("a late picture reached the script: %v", im)
 	}
+	unread := g.send("8")
 	g.images.err = errors.New("S3 is down")
-	g.do(boss, "GET", "reports/"+id, "", 500)
+	g.do(boss, "GET", "reports/"+unread, "", 500)
 	g.do("7", "POST", "reports", body(`,"image_type":"image/png"`), 500)
 	g.images.err = nil
 

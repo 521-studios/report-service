@@ -43,6 +43,7 @@ type Store interface {
 	HasUnread(ctx context.Context, sub string) (bool, error)
 	Move(ctx context.Context, id string, from, to store.Status, reply, image string) error
 	Pin(ctx context.Context, id, folder, picture string) (string, error)
+	Unpin(ctx context.Context, id, folder, picture string) error
 	Seen(ctx context.Context, sub, id string) error
 	DeletePerson(ctx context.Context, sub string, before func(store.Summary) error) (int, error)
 	Block(ctx context.Context, sub string) error
