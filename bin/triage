@@ -51,7 +51,10 @@ case $cmd in
     if [[ $url ]]; then
       file=$(mktemp -t "report-$id-XXXX"); trap 'rm -f "${file:?}"' EXIT
       type=$(curl -sS --fail --max-time 60 --max-filesize 5242880 -o "$file" -w '%{content_type}' "$url") || type="download failed"
-      if [[ $type =~ ^image/(png|jpeg|webp)$ ]]; then
+      if [[ $type =~ ^image/ && $(sha256sum <"$file") != "$(jq -r .image.sha256 <<<"$report")  -" ]]; then
+        type="it isn't the picture the admin saw"
+      fi
+      if [[ $type =~ ^image/(png|jpeg)$ ]]; then
         mv "$file" "$file.${type#image/}"
         echo "picture: $file.${type#image/} (deleted from the service on $(jq -r .image.deleted_on <<<"$report"); delete this copy when you're done)"
       else

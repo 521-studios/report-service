@@ -80,10 +80,17 @@ type Report struct {
 	EncounterID string `json:"encounter_id,omitempty" dynamodbav:"encounter_id,omitempty"`
 	// Image is the folder holding the image, or "" if none was offered.
 	Image string `json:"-" dynamodbav:"image,omitempty"`
+	// Picture is the image's SHA-256 when an admin first opened the report,
+	// NoPicture if none had come by then, or "" before that.
+	Picture string `json:"-" dynamodbav:"picture,omitempty"`
 }
+
+// NoPicture is a Report's Picture when its image never came.
+const NoPicture = "none"
 
 var (
 	ErrNotFound     = errors.New("store: no such report")
+	ErrMoved        = errors.New("store: the report's image is in another folder now")
 	ErrBlocked      = errors.New("store: this person may not send reports")
 	ErrPersonLimit  = errors.New("store: this person's reports for today are used up")
 	ErrDayLimit     = errors.New("store: everyone's reports for today are used up")
@@ -307,6 +314,52 @@ func (s *Store) Move(ctx context.Context, id string, from, to Status, reply, ima
 		return &ConflictError{Status: now.Status}
 	case err != nil:
 		return fmt.Errorf("store: move: %w", err)
+	}
+	return nil
+}
+
+// Pin records which picture a report has, once: it returns the one recorded
+// first, whoever asks later. It is ErrMoved if the image has left folder, where
+// the caller looked for it.
+func (s *Store) Pin(ctx context.Context, id, folder, picture string) (string, error) {
+	out, err := s.DB.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: &s.Table, Key: key("REPORT#" + id),
+		UpdateExpression:                    aws.String("SET picture = if_not_exists(picture, :picture)"),
+		ConditionExpression:                 aws.String("image = :folder"),
+		ExpressionAttributeValues:           map[string]types.AttributeValue{":picture": str(picture), ":folder": str(folder)},
+		ReturnValues:                        types.ReturnValueUpdatedNew,
+		ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,
+	})
+	var failed *types.ConditionalCheckFailedException
+	switch {
+	case errors.As(err, &failed) && failed.Item == nil:
+		return "", ErrNotFound
+	case errors.As(err, &failed):
+		return "", ErrMoved
+	case err != nil:
+		return "", fmt.Errorf("store: pin: %w", err)
+	}
+	rep, err := decode[Report](out.Attributes)
+	return rep.Picture, err
+}
+
+// Unpin gives a report no picture, for good, once the one it had is gone or
+// replaced. It is ErrMoved if the report no longer has that one, in folder.
+func (s *Store) Unpin(ctx context.Context, id, folder, picture string) error {
+	_, err := s.DB.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: &s.Table, Key: key("REPORT#" + id),
+		UpdateExpression:    aws.String("SET picture = :none"),
+		ConditionExpression: aws.String("image = :folder AND picture = :picture"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":none": str(NoPicture), ":folder": str(folder), ":picture": str(picture),
+		},
+	})
+	var failed *types.ConditionalCheckFailedException
+	switch {
+	case errors.As(err, &failed):
+		return ErrMoved
+	case err != nil:
+		return fmt.Errorf("store: unpin: %w", err)
 	}
 	return nil
 }

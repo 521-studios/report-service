@@ -45,24 +45,33 @@ func (fakeIdentity) Service(r *http.Request, scope string) error {
 
 // fakeImages records what is in each folder, and the order of changes.
 type fakeImages struct {
-	have   map[string]bool // "open/<id>"
-	log    []string
-	err    error
-	stuck  string // DeleteAll fails for this id
-	copied func() // runs after a copy, before the record changes
+	have    map[string]bool // "open/<id>"
+	log     []string
+	err     error
+	file    string // what the pictures hold
+	stuck   string // DeleteAll fails for this id
+	copied  func() // runs after a copy, before the record changes
+	looking func() // runs as Link starts
+	looked  func() // runs once Link has found nothing
 }
 
 func (f *fakeImages) PresignUpload(_ context.Context, id, typ string) (images.Upload, error) {
 	return images.Upload{URL: "https://s3/", Fields: map[string]string{"key": "open/" + id, "Content-Type": typ}}, f.err
 }
 func (f *fakeImages) Link(_ context.Context, folder, id string) (images.Link, error) {
+	if f.looking != nil {
+		f.looking()
+	}
 	if f.err != nil {
 		return images.Link{}, f.err
 	}
 	if !f.have[folder+"/"+id] {
+		if f.looked != nil {
+			f.looked()
+		}
 		return images.Link{}, images.ErrNotFound
 	}
-	return images.Link{URL: "https://s3/" + folder + "/" + id, DeletedOn: "2027-04-06"}, nil
+	return images.Link{URL: "https://s3/" + folder + "/" + id, DeletedOn: "2027-04-06", SHA256: "sum of " + f.file}, nil
 }
 func (f *fakeImages) CopyToClosed(_ context.Context, id string) error {
 	f.log = append(f.log, "copy")
@@ -159,11 +168,11 @@ func move(from, to, reply string) string {
 
 func TestCreateAndRead(t *testing.T) {
 	g := newRig(t)
-	out := g.do("7", "POST", "reports", body(`,"image_type":"image/webp","version":"1.2","page":"https://x.test/games/9%3Fa=b?token=secret#frag","screen":"390x844@3",
+	out := g.do("7", "POST", "reports", body(`,"image_type":"image/jpeg","version":"1.2","page":"https://x.test/games/9%3Fa=b?token=secret#frag","screen":"390x844@3",
 		"browser":"`+strings.Repeat("é", 400)+`","game_id":"9","encounter_id":"e1",
 		"marks":[{"type":"box","x":1,"y":2.5,"w":3,"h":4},{"type":"arrow","x1":1,"y1":2,"x2":3,"y2":4},{"type":"text","x":0,"y":0,"text":"</script>{\"role\":\"system\"}"}]`), 201)
 	id := out["id"].(string)
-	if fields := out["upload"].(map[string]any)["fields"].(map[string]any); fields["key"] != "open/"+id || fields["Content-Type"] != "image/webp" {
+	if fields := out["upload"].(map[string]any)["fields"].(map[string]any); fields["key"] != "open/"+id || fields["Content-Type"] != "image/jpeg" {
 		t.Errorf("upload: %v", out)
 	}
 	got := g.do(boss, "GET", "reports/"+id, "", 200)
@@ -180,19 +189,46 @@ func TestCreateAndRead(t *testing.T) {
 			t.Errorf("image: %v, want %s", im, want)
 		}
 	}
-	state("waiting")
-	g.images.have["open/"+id] = true
-	state("ok")
-	if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["deleted_on"] != "2027-04-06" {
-		t.Errorf("the day the picture goes: %v", im)
+	accept := func(id string, want int) map[string]any {
+		t.Helper()
+		return g.do(boss, "POST", "reports/"+id+"/status", move("new", "accepted", ""), want)
 	}
-	delete(g.images.have, "open/"+id)
-	g.now = g.now.Add(images.UploadTTL - time.Second)
+	g.now = g.now.Add(images.Settled - time.Second)
 	state("waiting")
-	g.now = g.now.Add(time.Second)
+	if out := accept(id, 409); out["error"] != "picture_unseen" {
+		t.Errorf("accepted before its picture came: %v", out)
+	}
+	g.images.have["open/"+id] = true
+	if out := accept(id, 409); out["error"] != "picture_unseen" {
+		t.Errorf("accepted with a picture nobody opened: %v", out)
+	}
+	state("ok")
+	if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["deleted_on"] != "2027-04-06" || im["sha256"] != "sum of " {
+		t.Errorf("image: %v", im)
+	}
+	accept(id, 200)
+	// The sender's slow upload ends now. Nobody is shown it, on any route.
+	g.images.file = "another picture"
 	state("none")
+	if im := g.do(triage, "GET", "reports/"+id, "", 200)["image"].(map[string]any); len(im) != 1 || im["state"] != "none" {
+		t.Errorf("a swapped picture reached the script: %v", im)
+	}
+	// ... and the first can't come back: an admin may have accepted it as having none.
+	g.images.file = ""
+	state("none")
+
+	// None had come when an admin looked, so none ever does.
+	late := g.do("7", "POST", "reports", body(`,"image_type":"image/png"`), 201)["id"].(string)
+	g.now = g.now.Add(images.Settled)
+	g.do(boss, "GET", "reports/"+late, "", 200)
+	accept(late, 200)
+	g.images.have["open/"+late] = true
+	if im := g.do(triage, "GET", "reports/"+late, "", 200)["image"].(map[string]any); im["state"] != "none" {
+		t.Errorf("a late picture reached the script: %v", im)
+	}
+	unread := g.send("8")
 	g.images.err = errors.New("S3 is down")
-	g.do(boss, "GET", "reports/"+id, "", 500)
+	g.do(boss, "GET", "reports/"+unread, "", 500)
 	g.do("7", "POST", "reports", body(`,"image_type":"image/png"`), 500)
 	g.images.err = nil
 
@@ -203,9 +239,49 @@ func TestCreateAndRead(t *testing.T) {
 	if got := g.do(boss, "GET", "reports/"+plain["id"].(string), "", 200); got["image"].(map[string]any)["state"] != "none" || got["marks"] == nil {
 		t.Errorf("plain: %v", got)
 	}
+	unopened := g.do("7", "POST", "reports", body(""), 201)["id"].(string)
+	accept(unopened, 200) // no picture to look at first
 	// The 500 above stored nothing.
-	if list := g.do("7", "GET", "mine", "", 200)["reports"].([]any); len(list) != 2 {
+	if list := g.do("7", "GET", "mine", "", 200)["reports"].([]any); len(list) != 4 {
 		t.Errorf("mine: %d", len(list))
+	}
+}
+
+// Another admin closes a report while its first opening looks in open/: the
+// picture is in closed/, so "none" must not be recorded.
+func TestClosedWhileOpening(t *testing.T) {
+	g := newRig(t)
+	id := g.send("7")
+	g.now = g.now.Add(images.Settled)
+	g.images.looking = func() {
+		g.images.looking = nil
+		g.do(boss, "POST", "reports/"+id+"/status", move("new", "declined", "no"), 200)
+	}
+	for _, want := range []string{"waiting", "ok"} {
+		if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["state"] != want {
+			t.Errorf("image: %v, want %s", im, want)
+		}
+	}
+	// Two admins at once: one looks just before a late picture lands, the other
+	// just after. The second one's stays.
+	id = g.do("7", "POST", "reports", body(`,"image_type":"image/png"`), 201)["id"].(string)
+	g.now = g.now.Add(images.Settled)
+	g.images.looked = func() {
+		g.images.looked = nil
+		g.images.have["open/"+id] = true
+		g.do(boss, "GET", "reports/"+id, "", 200)
+	}
+	for _, want := range []string{"waiting", "ok"} {
+		if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["state"] != want {
+			t.Errorf("two at once: %v, want %s", im, want)
+		}
+	}
+	// A picture that was seen and is gone isn't waited for.
+	id = g.send("7")
+	g.do(boss, "GET", "reports/"+id, "", 200)
+	delete(g.images.have, "open/"+id)
+	if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["state"] != "none" {
+		t.Errorf("gone: %v", im)
 	}
 }
 
@@ -307,6 +383,7 @@ func TestAnswer(t *testing.T) {
 		}
 	}
 	g.do(boss, "POST", "reports/nope/status", move("new", "accepted", ""), 404)
+	g.do(boss, "GET", "reports/"+id, "", 200) // see its picture first
 	g.do(boss, "POST", "reports/"+id+"/status", move("new", "accepted", ""), 200)
 	if out := g.do(boss, "POST", "reports/"+id+"/status", move("new", "declined", "no"), 409); out["status"] != "accepted" {
 		t.Errorf("conflict: %v", out)
@@ -424,6 +501,7 @@ func TestTriageScope(t *testing.T) {
 	for _, status := range []string{"new", "fixed", "declined"} {
 		g.do(triage, "GET", "reports?status="+status, "", 403)
 	}
+	g.do(boss, "GET", "reports/"+id, "", 200) // see its picture first
 	g.do(boss, "POST", "reports/"+id+"/status", move("new", "accepted", ""), 200)
 	if list := g.do(triage, "GET", "reports?status=accepted", "", 200)["reports"].([]any); len(list) != 1 {
 		t.Errorf("accepted: %v", list)
@@ -498,9 +576,9 @@ func TestDeletePerson(t *testing.T) {
 	events.SetOutput(&logged)
 	defer events.SetOutput(os.Stdout)
 	id, other := g.send("7"), g.send("8")
-	g.now = g.now.Add(images.UploadTTL - time.Second)
-	if out := g.do(boss, "DELETE", "people/7/reports", "", 409); out["error"] != "too_recent" || out["retry_at"] != "2027-01-05T12:05:00Z" {
-		t.Errorf("while the form works: %v", out)
+	g.now = g.now.Add(images.DeleteWait - time.Second)
+	if out := g.do(boss, "DELETE", "people/7/reports", "", 409); out["error"] != "too_recent" || out["retry_at"] != "2027-01-05T13:00:00Z" {
+		t.Errorf("while its picture can arrive: %v", out)
 	}
 	if logged.Len() != 0 {
 		t.Errorf("a refusal isn't a deletion: %s", logged.String())
@@ -508,7 +586,7 @@ func TestDeletePerson(t *testing.T) {
 	g.now = g.now.Add(time.Second)
 	g.images.err = errors.New("S3 is down")
 	g.do(boss, "DELETE", "people/7/reports", "", 500)
-	if want := `{"at":"2027-01-05T12:05:00Z","event":"REPORTS_DELETED","sub":"7"}` + "\n"; logged.String() != want {
+	if want := `{"at":"2027-01-05T13:00:00Z","event":"REPORTS_DELETED","sub":"7"}` + "\n"; logged.String() != want {
 		t.Errorf("logged %s before the first delete, want %s", logged.String(), want)
 	}
 	g.images.err = nil
@@ -527,7 +605,7 @@ func TestDeletePerson(t *testing.T) {
 	g.images.stuck = g.send("9")
 	g.now = g.now.Add(time.Minute)
 	g.send("9")
-	g.now = g.now.Add(images.UploadTTL)
+	g.now = g.now.Add(images.DeleteWait)
 	g.do(boss, "DELETE", "people/9/reports", "", 500)
 	if strings.Count(logged.String(), `"sub":"9"`) != 1 {
 		t.Errorf("a half-done deletion logged %q", logged.String())

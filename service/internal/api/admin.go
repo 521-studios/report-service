@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -64,6 +65,8 @@ func (s *server) load(w http.ResponseWriter, r *http.Request, acceptedOnly bool)
 type image struct {
 	State string `json:"state"` // ok, waiting (it may still arrive) or none
 	URL   string `json:"url,omitempty"`
+	// SHA256 is the picture's. A file at the link with another is not it.
+	SHA256 string `json:"sha256,omitempty"`
 	// DeletedOn is the day the picture goes, also if the report is reopened.
 	DeletedOn string `json:"deleted_on,omitempty"`
 }
@@ -73,23 +76,62 @@ func (s *server) get(w http.ResponseWriter, r *http.Request, acceptedOnly bool) 
 	if !ok {
 		return
 	}
-	im := image{State: "none"}
-	if rep.Image != "" {
-		link, err := s.images.Link(r.Context(), rep.Image, rep.ID)
-		switch {
-		case err == nil:
-			im = image{State: "ok", URL: link.URL, DeletedOn: link.DeletedOn}
-		case !errors.Is(err, images.ErrNotFound):
-			internal(w, err)
-			return
-		case s.now().Before(rep.CreatedAt.Add(images.UploadTTL)):
-			im.State = "waiting"
-		}
+	im, err := s.picture(r.Context(), rep)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "report_not_found")
+		return
+	}
+	if err != nil {
+		internal(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, struct {
 		store.Report
 		Image image `json:"image"`
 	}{rep, im})
+}
+
+// picture shows a report's picture and pins it: the first one seen is the only
+// one ever shown. The sender's upload can still finish minutes after an admin
+// has accepted the report, and would otherwise swap what they approved. Once
+// another file has been in its place the report has no picture for good, or the
+// first could come back after an admin accepted it as having none.
+// The link can still hold another file for a moment, so whoever opens it checks
+// SHA256: the admin page before it shows the picture, and bin/triage.
+func (s *server) picture(ctx context.Context, rep store.Report) (image, error) {
+	none, waiting := image{State: "none"}, image{State: "waiting"}
+	if rep.Image == "" || rep.Picture == store.NoPicture {
+		return none, nil
+	}
+	link, err := s.images.Link(ctx, rep.Image, rep.ID)
+	found := link.SHA256
+	switch {
+	case errors.Is(err, images.ErrNotFound) && rep.Picture == "" && s.now().Before(rep.CreatedAt.Add(images.Settled)):
+		return waiting, nil
+	case errors.Is(err, images.ErrNotFound):
+		found, err = store.NoPicture, nil
+	case err != nil:
+		return image{}, err
+	}
+	was := rep.Picture
+	switch {
+	case was == "":
+		// Someone else opening it at this moment may have found another: ask again.
+		if was, err = s.store.Pin(ctx, rep.ID, rep.Image, found); err == nil && was != found {
+			return waiting, nil
+		}
+	case was != found:
+		found, err = store.NoPicture, s.store.Unpin(ctx, rep.ID, rep.Image, was)
+	}
+	switch {
+	case errors.Is(err, store.ErrMoved): // changed since we read it
+		return waiting, nil
+	case err != nil:
+		return image{}, err
+	case found == store.NoPicture:
+		return none, nil
+	}
+	return image{State: "ok", URL: link.URL, SHA256: found, DeletedOn: link.DeletedOn}, nil
 }
 
 // move changes a report's status. The caller names the status it saw, so two
@@ -130,6 +172,10 @@ func (s *server) move(w http.ResponseWriter, r *http.Request, acceptedOnly bool)
 		conflict(w, rep.Status)
 		return
 	}
+	if in.To == store.Accepted && rep.Image != "" && rep.Picture == "" {
+		writeError(w, http.StatusConflict, "picture_unseen")
+		return
+	}
 	// Copy, update the record, then delete the original (images.CopyToClosed).
 	folder := rep.Image
 	if in.To.Closed() && rep.Image == images.Open && s.now().Sub(rep.CreatedAt) <= lastMoveAge {
@@ -167,10 +213,10 @@ func conflict(w http.ResponseWriter, now store.Status) {
 	writeJSON(w, http.StatusConflict, map[string]any{"error": "status_changed", "status": now})
 }
 
-var errTooRecent = errors.New("a report's upload form still works")
+var errTooRecent = errors.New("a report's picture may still arrive")
 
 // deletePerson is for someone who asks. It refuses while their newest report's
-// upload form still works, because a picture arriving after the delete would
+// picture can still arrive, because a picture arriving after the delete would
 // have no record left to find it by. The log line lets the deletion be done
 // again on a table restored from backup (README). It comes before the first
 // delete, so a run cut short can't have deleted anything unlogged, and also
@@ -183,7 +229,7 @@ func (s *server) deletePerson(w http.ResponseWriter, r *http.Request) {
 		events.Print(string(line))
 	})
 	n, err := s.store.DeletePerson(r.Context(), sub, func(rep store.Summary) error {
-		if at := rep.CreatedAt.Add(images.UploadTTL); s.now().Before(at) {
+		if at := rep.CreatedAt.Add(images.DeleteWait); s.now().Before(at) {
 			retryAt = at
 			return errTooRecent
 		}

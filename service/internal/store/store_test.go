@@ -266,6 +266,41 @@ func TestMoveAndSeen(t *testing.T) {
 	}
 }
 
+func TestPin(t *testing.T) {
+	s := newStore(t)
+	r := report("7", time.Now())
+	r.Image = "open"
+	create(t, s, r)
+	if _, err := s.Pin(t.Context(), r.ID, "closed", NoPicture); !errors.Is(err, ErrMoved) {
+		t.Errorf("another folder: %v", err)
+	}
+	for _, picture := range []string{"first", "second", NoPicture} {
+		if got, err := s.Pin(t.Context(), r.ID, "open", picture); err != nil || got != "first" {
+			t.Errorf("pin %s: %q %v", picture, got, err)
+		}
+	}
+	if got, err := s.Get(t.Context(), r.ID); err != nil || got.Picture != "first" || got.Note != r.Note {
+		t.Errorf("after: %+v %v", got, err)
+	}
+	for _, c := range [][2]string{{"closed", "first"}, {"open", "second"}} {
+		if err := s.Unpin(t.Context(), r.ID, c[0], c[1]); !errors.Is(err, ErrMoved) {
+			t.Errorf("unpin %v: %v", c, err)
+		}
+	}
+	if err := s.Unpin(t.Context(), r.ID, "open", "first"); err != nil {
+		t.Error(err)
+	}
+	if got, err := s.Pin(t.Context(), r.ID, "open", "first"); err != nil || got != NoPicture {
+		t.Errorf("pinned again: %q %v", got, err)
+	}
+	if _, err := s.Pin(t.Context(), "nope", "open", "x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("no such report: %v", err)
+	}
+	if _, err := s.Get(t.Context(), "nope"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("pinning made a report: %v", err)
+	}
+}
+
 func TestDeletePerson(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	create(t, s, report("7", day))
