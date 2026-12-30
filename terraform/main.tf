@@ -302,7 +302,7 @@ resource "aws_cloudwatch_metric_alarm" "url_5xx" {
 resource "aws_cloudwatch_log_metric_filter" "daily_limit" {
   name           = "${local.name}-daily-limit"
   log_group_name = aws_cloudwatch_log_group.api.name
-  pattern        = "\"REPORT_DAILY_LIMIT\""
+  pattern        = "{ $.event = \"REPORT_DAILY_LIMIT\" }"
   metric_transformation {
     name      = "DailyLimit"
     namespace = "report-service/${var.env}"
