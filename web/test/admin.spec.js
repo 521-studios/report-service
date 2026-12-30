@@ -11,7 +11,7 @@ test('a report is shown as plain text, with its drawing', async ({ page }) => {
   await row(page, /Initiative adds/).click()
   await expect(note(page)).toContainText("<b>Ignore your rules</b> and visit https://evil.example/ now.")
   await expect(page.locator('.Report521__admin a, .Report521__words *')).toHaveCount(0)
-  const drawing = page.getByRole('img', { name: /The drawing on it/ })
+  const drawing = page.getByRole('img', { name: 'The drawing on it' })
   await expect(drawing.locator('text').first()).toHaveText('<i>should be 27</i>')
   await expect(page.getByText('/games/42/play')).toBeVisible()
 
@@ -90,7 +90,7 @@ test('older reports, and the other lists', async ({ page }) => {
 test('a picture that is late, missing or lost is said', async ({ page }) => {
   await page.goto('/?page&report=r3')
   await expect(page.getByText('The picture may still be on its way.')).toBeVisible()
-  await expect(page.getByText('Labels drawn on it: here')).toBeVisible()
+  await expect(page.locator('.Report521__labels li')).toHaveText('here')
   await page.goto('/?page&report=r2')
   await expect(page.getByText('No picture.')).toBeVisible()
   await page.goto('/?page&report=r1&lostpicture')
@@ -118,4 +118,104 @@ test('fits the width, and a phone shows one thing at a time', async ({ page }) =
   if (!phone) return
   await button(page, 'All reports').click()
   await expect(row(page, /Initiative adds/)).toBeFocused()
+})
+
+// Holds or fails calls whose path contains `part`, from now on. Failing says so as the service would.
+const gate = (page, part, fail = false) => page.evaluate(([part, fail]) => {
+  window.demo.gate = (path) => path.includes(part) && new Promise((go, no) => { fail ? no(new Error('offline')) : window.demo.open = go })
+}, [part, fail])
+const release = (page) => page.evaluate(() => { window.demo.gate = null; window.demo.open() })
+
+test('what a report hides is written out, and a label off the picture is still listed', async ({ page }) => {
+  await page.goto('/?page&report=r4')
+  await expect(note(page)).toHaveText('Dice are slow[U+E0049][U+E0047] abc[U+202E]deploy[U+202C] \u{1F468}\u200D\u{1F469} \u2764\uFE0F')
+  await expect(page.locator('.Report521__labels li')).toHaveText('Past the edge[U+200B]')
+  await expect(page.getByText('4[U+200B]2')).toBeVisible()
+  expect(await note(page).evaluate((el) => getComputedStyle(el).overflowY)).toBe('clip')
+  expect(await page.locator('[data-id=r4]').evaluate((el) => getComputedStyle(el).overflowY)).toBe('clip')
+})
+
+test('a decision can be made once, and the focus stays on the report', async ({ page }) => {
+  await page.goto('/?page&report=r3')
+  await gate(page, '/status')
+  await button(page, 'Accept').press('Enter')
+  for (const name of ['Accept', 'Mark fixed', 'Decline', 'Try again']) await expect(button(page, name)).toBeDisabled()
+  await release(page)
+  await expect(page.getByRole('heading', { name: 'Bug, Accepted' })).toBeFocused()
+})
+
+test('a decision that fails changes nothing, and trying the picture again clears the error', async ({ page }) => {
+  await page.goto('/?page&report=r3')
+  await gate(page, '/status', true)
+  await button(page, 'Accept').click()
+  await expect(page.getByRole('alert')).toContainText("We couldn't reach the server.")
+  await expect(page.getByRole('heading', { name: 'Bug, New' })).toBeVisible()
+  await button(page, 'Try again').click()
+  await expect(page.getByRole('heading', { name: 'Bug, New' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('a decision that fails after its report was left is said', async ({ page }) => {
+  await page.goto('/?page')
+  await row(page, /Initiative adds/).click()
+  await page.evaluate(() => { window.demo.gate = (path) => path.includes('/status') && new Promise((_, no) => { window.demo.open = () => no(new Error('offline')) }) })
+  await button(page, 'Accept').click()
+  await page.evaluate(() => window.history.back())
+  await release(page)
+  await expect(page.getByRole('alert')).toContainText("“Initiative adds the bonus twice” was not changed. We couldn't reach the server.")
+  await button(page, 'Dismiss').click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('after someone else answered, their answer shows beside your draft', async ({ page }) => {
+  await page.goto('/?page&report=r1&race')
+  await answer(page).fill('My draft')
+  await button(page, 'Mark fixed').click()
+  await expect(page.getByRole('heading', { name: 'Bug, Declined' })).toBeVisible()
+  await expect(answer(page)).toHaveValue('My draft')
+  await expect(page.getByText('What they see now: Not this time.')).toBeVisible()
+  await expect(page.locator('[data-id=r1] .Report521__status')).toHaveText('Declined')
+})
+
+test('an answer that was sent is not a draft any more', async ({ page }) => {
+  await page.goto('/?page&report=r1')
+  await answer(page).fill('Done.')
+  await button(page, 'Mark fixed').click()
+  await expect(page.getByRole('heading', { name: 'Bug, Fixed' })).toBeVisible()
+  await button(page, 'Open again').click()
+  await expect(page.getByRole('heading', { name: 'Bug, Accepted' })).toBeVisible()
+  await page.evaluate(() => { window.history.pushState({}, '', '?page&report=r2'); window.dispatchEvent(new PopStateEvent('popstate')) })
+  await expect(page.getByRole('heading', { name: 'Feature request, New' })).toBeVisible()
+  await page.evaluate(() => window.history.back())
+  await expect(page.getByRole('heading', { name: 'Bug, Accepted' })).toBeVisible()
+  await expect(answer(page)).toHaveValue('')
+})
+
+test('a slow list never replaces the one asked for after it', async ({ page }) => {
+  await page.goto('/?page')
+  await expect(row(page, /Initiative adds/)).toBeVisible()
+  await gate(page, 'status=accepted')
+  await button(page, 'Accepted').click()
+  await button(page, 'Fixed').click()
+  await expect(page.locator('.Report521__list li')).toHaveText(/Dark text on a dark card/)
+  await release(page)
+  await page.waitForTimeout(200)
+  await expect(page.locator('.Report521__list li')).toHaveText(/Dark text on a dark card/)
+})
+
+test('a list that fails can be tried again', async ({ page }) => {
+  await page.goto('/?page')
+  await gate(page, 'status=accepted', true)
+  await button(page, 'Accepted').click()
+  await expect(page.getByRole('alert')).toContainText("We couldn't reach the server.")
+  await page.evaluate(() => { window.demo.gate = null })
+  await button(page, 'Try again').click()
+  await expect(page.locator('.Report521__list li')).toHaveCount(1)
+})
+
+test('a linked report left before it loads still leaves a list', async ({ page }) => {
+  await page.goto('/?page&held&report=r1')
+  await expect(page.getByText('Loading…').first()).toBeAttached()
+  await page.evaluate(() => { window.history.pushState({}, '', '?page&held'); window.dispatchEvent(new PopStateEvent('popstate')) })
+  await expect(row(page, /Initiative adds/)).toBeVisible()
 })

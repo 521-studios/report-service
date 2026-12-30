@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Marks from './Marks.jsx'
 import { getReport, getReports, moveReport } from './service.js'
+import { visible } from './visible.js'
 
 const TABS = [['new', 'New'], ['accepted', 'Accepted'], ['fixed', 'Fixed'], ['declined', 'Declined']]
 const STATUS = Object.fromEntries(TABS)
@@ -10,8 +11,17 @@ const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const utcDay = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }) // the service names a day, not a moment
 
-function Picture({ report, onRetry }) {
-  const { image, marks } = report
+// Read as text too: on the picture, a label can sit past its edge, and still reach whoever reads the report next.
+const Labels = ({ labels }) => labels.length > 0 && (
+  <div className='Report521__labels'>
+    <p>Labels drawn on it:</p>
+    <ul>{labels.map((label, i) => <li key={i}>{label}</li>)}</ul>
+  </div>
+)
+
+function Picture({ report, busy, onRetry }) {
+  const { image } = report
+  const marks = report.marks?.map((mark) => mark.type === 'text' ? { ...mark, text: visible(mark.text) } : mark)
   const [size, setSize] = useState(null)
   const [failed, setFailed] = useState(false)
   const [plain, setPlain] = useState(false)
@@ -22,8 +32,8 @@ function Picture({ report, onRetry }) {
     return (
       <div className='Report521__nopicture'>
         <p>{failed ? "The picture didn't load." : image.state === 'waiting' ? 'The picture may still be on its way.' : 'No picture.'}</p>
-        {labels.length > 0 && <p>Labels drawn on it: {labels.join(' · ')}</p>}
-        {(failed || image.state === 'waiting') && <button type='button' onClick={onRetry}>Try again</button>}
+        {(failed || image.state === 'waiting') && <button type='button' disabled={busy} onClick={onRetry}>Try again</button>}
+        <Labels labels={labels} />
       </div>
     )
   }
@@ -38,14 +48,15 @@ function Picture({ report, onRetry }) {
         <div className='Report521__picture' style={size && { '--wide': `${size.width}px`, '--shape': size.width / size.height }}>
           <img src={image.url} alt='What the person saw' referrerPolicy='no-referrer' onError={() => setFailed(true)}
             onLoad={({ target }) => setSize({ width: target.naturalWidth, height: target.naturalHeight })} />
-          {size && !plain && marks?.length > 0 && <Marks marks={marks} size={size} role='img' aria-label={['The drawing on it', ...labels].join(': ')} />}
+          {size && !plain && marks?.length > 0 && <Marks marks={marks} size={size} role='img' aria-label='The drawing on it' />}
         </div>
       </div>
+      <Labels labels={labels} />
     </figure>
   )
 }
 
-function Report({ call, id, drafts, onLoaded, onMoved, onBack }) {
+function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
   const [report, setReport] = useState(null)
   const [loads, setLoads] = useState(0)
   const [reply, setReply] = useState(drafts[id] ?? '')
@@ -53,6 +64,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onBack }) {
   const [error, setError] = useState(null)
   const heading = useRef(null)
   const answer = useRef(null)
+  const here = useRef(true)
   const again = () => setLoads((n) => n + 1)
 
   useEffect(() => {
@@ -74,6 +86,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onBack }) {
   // Reads the report out, and brings its top into view on a phone.
   const shown = report !== null
   useEffect(() => { if (shown) heading.current.focus() }, [shown])
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
 
   const write = (text) => {
     answer.current.setCustomValidity('')
@@ -91,13 +104,16 @@ function Report({ call, id, drafts, onLoaded, onMoved, onBack }) {
     try {
       await moveReport(call, id, { from: report.status, to, reply: line })
       if (to !== 'accepted') delete drafts[id]
-      setReport((was) => ({ ...was, status: to, reply: line }))
-      onMoved(id, { status: to, reply: line })
+      setReport((was) => was && { ...was, status: to, reply: line })
+      onMoved(id, to)
+      heading.current?.focus() // the button may be gone; this also reads the new status out
     } catch (failure) {
       console.error('report a problem: could not change a report', failure)
       const now = failure.cause?.error === 'status_changed' && failure.cause.status
-      setError(now ? `Someone else got here first: it's ${STATUS[now]} now. Nothing you did was saved.` : failure.message)
-      if (now) onMoved(id, { status: now })
+      const says = now ? `Someone else got here first: it's ${STATUS[now]} now. Nothing you did was saved.` : failure.message
+      setError(says)
+      if (!here.current) onLost(`“${visible(report.title)}” was not changed. ${says}`)
+      if (now) onMoved(id, now)
     }
     setBusy(false)
     again() // the day its picture goes may have moved, and so may someone else's answer
@@ -130,9 +146,9 @@ function Report({ call, id, drafts, onLoaded, onMoved, onBack }) {
         {back}
         <h3 ref={heading} tabIndex={-1}>{KIND[report.kind] ?? report.kind}, {STATUS[report.status] ?? report.status}</h3>
         <p className='Report521__when'>{time.format(new Date(report.created_at))}</p>
-        <p className='Report521__words'>{report.note}</p>
+        <p className='Report521__words'>{visible(report.note)}</p>
       </div>
-      <Picture report={report} onRetry={() => { setReport(null); again() }} />
+      <Picture report={report} busy={busy} onRetry={() => { setError(null); setReport(null); again() }} />
       <div className='Report521__decide'>
         {error && <p className='Report521__error' role='alert'>{error}</p>}
         {report.status === 'new' && (
@@ -143,6 +159,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onBack }) {
           <input ref={answer} type='text' maxLength={500} value={reply} disabled={busy} onChange={(e) => write(e.target.value)} />
         </label>
         <p>One line. The person who sent this sees it.</p>
+        {closed && reply !== (report.reply ?? '') && <p>What they see now: {report.reply}</p>}
         <div className='Report521__buttons'>
           <button type='button' disabled={busy} onClick={() => move('fixed')}>Mark fixed</button>
           <button type='button' disabled={busy} onClick={() => move('declined')}>Decline</button>
@@ -156,7 +173,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onBack }) {
           </>
         )}
       </div>
-      <dl>{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      <dl>{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{visible(value)}</dd></div>)}</dl>
     </section>
   )
 }
@@ -177,6 +194,8 @@ export default function AdminPage({ call, reportId, onOpen }) {
   const [loads, setLoads] = useState(0)
   const [list, setList] = useState(null) // { reports, next }, null while loading
   const [error, setError] = useState(null)
+  const [moved, setMoved] = useState({}) // statuses changed since the list was asked for, by id
+  const [lost, setLost] = useState(null) // a decision that failed after its report was closed
   const drafts = useRef({}) // answers begun, so reading another report doesn't lose them
   const rows = useRef(null)
   const asked = useRef(0) // the newest list request; an older one's answer is dropped
@@ -194,9 +213,13 @@ export default function AdminPage({ call, reportId, onOpen }) {
   }
   useEffect(() => {
     setList(null)
+    setMoved({})
     if (status) load()
     return () => { asked.current++ }
   }, [status, loads])
+
+  // Left before the linked report could say which list it's in.
+  useEffect(() => { if (!reportId) setStatus((was) => was ?? 'new') }, [reportId])
 
   const last = useRef(reportId)
   useEffect(() => {
@@ -206,6 +229,7 @@ export default function AdminPage({ call, reportId, onOpen }) {
 
   return (
     <div className='Report521 Report521__admin' data-open={reportId ? true : undefined}>
+      {lost && <p className='Report521__error Report521__lost' role='alert'>{lost} <button type='button' onClick={() => setLost(null)}>Dismiss</button></p>}
       <div className='Report521__list' ref={rows}>
         <div className='Report521__tabs' role='group' aria-label='Which reports'>
           {TABS.map(([id, name]) => (
@@ -216,10 +240,10 @@ export default function AdminPage({ call, reportId, onOpen }) {
         {!list && !error && <p role='status'>Loading…</p>}
         {list?.reports.length === 0 && <p>None.</p>}
         <ul>
-          {list?.reports.map((report) => (
+          {list?.reports.map((listed) => ({ ...listed, status: moved[listed.id] ?? listed.status })).map((report) => (
             <li key={report.id}>
               <button type='button' data-id={report.id} aria-current={report.id === reportId || undefined} onClick={() => onOpen(report.id)}>
-                <span className='Report521__title'>{report.title}</span>
+                <span className='Report521__title'>{visible(report.title)}</span>
                 <span className='Report521__when'>
                   {[day.format(new Date(report.created_at)), APP[report.app] ?? report.app, KIND[report.kind] ?? report.kind].join(' · ')}
                 </span>
@@ -233,7 +257,7 @@ export default function AdminPage({ call, reportId, onOpen }) {
       {reportId ? (
         <Report key={reportId} call={call} id={reportId} drafts={drafts.current} onBack={() => onOpen(undefined)}
           onLoaded={(report) => setStatus((was) => was ?? report?.status ?? 'new')}
-          onMoved={(id, change) => setList((was) => was && { ...was, reports: was.reports.map((r) => r.id === id ? { ...r, ...change } : r) })} />
+          onMoved={(id, to) => setMoved((was) => ({ ...was, [id]: to }))} onLost={setLost} />
       ) : <p className='Report521__pick'>Pick a report to read it.</p>}
     </div>
   )
