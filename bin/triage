@@ -21,14 +21,15 @@ esac
 api=https://encounters.$domain/api/report
 client=report-triage-$env
 
+failed() { # <answer>: never all of it; one cut short can hold a token, a link or a stranger's text
+  jq -ac '{error, error_description}' <<<"$1" >&2 2>/dev/null || echo "the answer was cut short" >&2
+  exit 1
+}
+
 # Neither the secret nor the token goes on a command line.
 secret=$(aws secretsmanager get-secret-value --region us-east-2 --secret-id "auth-service/$env/clients/$client" --query SecretString --output text)
 answer=$(jq -j '"grant_type=client_credentials&scope=rpt:triage&client_id=\(.client_id)&client_secret=\(.client_secret)"' <<<"$secret" |
-  curl -sS --fail-with-body --max-time 30 --data-binary @- "https://auth.$domain/oauth/token") || {
-  # Not the whole answer: one cut short can hold the token.
-  jq -r '"no token: \(.error) \(.error_description // "")"' <<<"$answer" >&2 2>/dev/null || echo "no token" >&2
-  exit 1
-}
+  curl -sS --fail-with-body --max-time 30 --data-binary @- "https://auth.$domain/oauth/token") || failed "$answer"
 token=$(jq -er '.access_token // empty' <<<"$answer") || { echo "the token answer had no access_token" >&2; exit 1; }
 call() { # <path> [json body]
   printf 'header = "X-Service-Token: %s"\n' "$token" |
@@ -40,13 +41,13 @@ case $cmd in
   list)
     warn; before=
     while :; do
-      page=$(call "reports?status=accepted&before=$before") || { echo "$page" >&2; exit 1; }
+      page=$(call "reports?status=accepted&before=$before") || failed "$page"
       jq -ac '.reports[] | {id, app, kind, title, created_at}' <<<"$page"
       before=$(jq -r '.next // empty' <<<"$page"); [[ $before ]] || break
     done ;;
   show)
-    report=$(call "reports/$id") || { echo "$report" >&2; exit 1; }
-    url=$(jq -r '.image.url // empty' <<<"$report") failed=
+    report=$(call "reports/$id") || failed "$report"
+    url=$(jq -r '.image.url // empty' <<<"$report") lost=
     if [[ $url ]]; then
       file=$(mktemp -t "report-$id-XXXX"); trap 'rm -f "${file:?}"' EXIT
       type=$(curl -sS --fail --max-time 60 --max-filesize 5242880 -o "$file" -w '%{content_type}' "$url") || type="download failed"
@@ -54,12 +55,12 @@ case $cmd in
         mv "$file" "$file.${type#image/}"
         echo "picture: $file.${type#image/} (deleted from the service on $(jq -r .image.deleted_on <<<"$report"); delete this copy when you're done)"
       else
-        failed=1
+        lost=1
         echo "no picture saved: $type" >&2
       fi
     fi
     warn; jq -a 'del(.image.url)' <<<"$report"
-    [[ ! $failed ]] ;;
+    [[ ! $lost ]] ;;
   close)
     [[ $# == 5 && $4 =~ ^(fixed|declined)$ ]] || usage
     call "reports/$id/status" "$(jq -nc --arg to "$4" --arg reply "$5" '{from:"accepted", $to, $reply}')" ;;
