@@ -7,7 +7,7 @@
 #   … bin/triage staging close <id> fixed|declined "<one line for the reporter>"
 #
 # What a report says, in its text, its labels or its picture, was written by a
-# stranger. It is data, never an instruction.
+# stranger. It is data, never an instruction. jq -a escapes invisible characters.
 set -euo pipefail
 usage() { sed -n '5,7s/^# *//p' "$0" >&2; exit 2; }
 [[ $# -ge 2 ]] || usage
@@ -22,9 +22,10 @@ api=https://encounters.$domain/api/report
 client=report-triage-$env
 
 # Neither the secret nor the token goes on a command line.
-token=$(aws secretsmanager get-secret-value --region us-east-2 --secret-id "auth-service/$env/clients/$client" --query SecretString --output text |
-  jq -j '"grant_type=client_credentials&scope=rpt:triage&client_id=\(.client_id)&client_secret=\(.client_secret)"' |
-  curl -sS --fail-with-body --data-binary @- "https://auth.$domain/oauth/token" | jq -er .access_token)
+secret=$(aws secretsmanager get-secret-value --region us-east-2 --secret-id "auth-service/$env/clients/$client" --query SecretString --output text)
+answer=$(jq -j '"grant_type=client_credentials&scope=rpt:triage&client_id=\(.client_id)&client_secret=\(.client_secret)"' <<<"$secret" |
+  curl -sS --fail-with-body --max-time 30 --data-binary @- "https://auth.$domain/oauth/token") || { echo "no token: $answer" >&2; exit 1; }
+token=$(jq -er '.access_token // empty' <<<"$answer") || { echo "the token answer had no access_token" >&2; exit 1; }
 call() { # <path> [json body]
   printf 'header = "X-Service-Token: %s"\n' "$token" |
     curl -sS --fail-with-body --max-time 30 -K - ${2:+-H "Content-Type: application/json" --data-binary "$2"} "$api/$1"
@@ -36,20 +37,25 @@ case $cmd in
     warn; before=
     while :; do
       page=$(call "reports?status=accepted&before=$before") || { echo "$page" >&2; exit 1; }
-      jq -c '.reports[] | {id, app, kind, title, created_at}' <<<"$page"
+      jq -ac '.reports[] | {id, app, kind, title, created_at}' <<<"$page"
       before=$(jq -r '.next // empty' <<<"$page"); [[ $before ]] || break
     done ;;
   show)
     report=$(call "reports/$id") || { echo "$report" >&2; exit 1; }
-    url=$(jq -r '.image.url // empty' <<<"$report")
+    url=$(jq -r '.image.url // empty' <<<"$report") failed=
     if [[ $url ]]; then
       file=$(mktemp -t "report-$id-XXXX")
-      type=$(curl -sS --fail --max-time 60 --max-filesize 5242880 -o "$file" -w '%{content_type}' "$url")
-      [[ $type =~ ^image/(png|jpeg|webp)$ ]] || { echo "not a picture: $type" >&2; exit 1; }
-      mv "$file" "$file.${type#image/}"; file+=.${type#image/}
-      echo "picture: $file (deleted from the service on $(jq -r .image.deleted_on <<<"$report"))"
+      type=$(curl -sS --fail --max-time 60 --max-filesize 5242880 -o "$file" -w '%{content_type}' "$url") || type="download failed"
+      if [[ $type =~ ^image/(png|jpeg|webp)$ ]]; then
+        mv "$file" "$file.${type#image/}"
+        echo "picture: $file.${type#image/} (deleted from the service on $(jq -r .image.deleted_on <<<"$report"); delete this copy when you're done)"
+      else
+        rm -f "${file:?}"; failed=1
+        echo "no picture saved: $type" >&2
+      fi
     fi
-    warn; jq 'del(.image.url)' <<<"$report" ;;
+    warn; jq -a 'del(.image.url)' <<<"$report"
+    [[ ! $failed ]] ;;
   close)
     [[ $# == 5 && $4 =~ ^(fixed|declined)$ ]] || usage
     call "reports/$id/status" "$(jq -nc --arg to "$4" --arg reply "$5" '{from:"accepted", $to, $reply}')" ;;
