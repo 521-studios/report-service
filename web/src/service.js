@@ -7,7 +7,7 @@ const SAYS = {
   service_daily_limit: "We've had too many reports today. Try again tomorrow.",
   admin_only: 'Only 521 app admins can read these.',
   invalid_token: 'Your sign-in has run out. Reload the page.',
-  too_recent: 'Its picture can still change. Try again in a few minutes.',
+  picture_unseen: 'Its picture came after you opened this. Look at it, then try again.',
   report_not_found: "That report isn't there. It may have been deleted.",
 }
 
@@ -34,6 +34,16 @@ export const markSeen = (call, ids) => ask(call, '/mine/seen', { ids })
 export const getReports = (call, status, before) => ask(call, `/reports?${new URLSearchParams({ status, ...(before && { before }) })}`)
 export const getReport = (call, id) => ask(call, `/reports/${encodeURIComponent(id)}`)
 export const moveReport = (call, id, change) => ask(call, `/reports/${encodeURIComponent(id)}/status`, change)
+
+// A report's picture, only if it's the file the service recorded.
+export async function getPicture({ url, sha256 }) {
+  const response = await fetch(url, { referrerPolicy: 'no-referrer' })
+  if (!response.ok) throw new Error(`The picture was refused: ${response.status}`)
+  const file = await response.blob()
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())), (b) => b.toString(16).padStart(2, '0')).join('')
+  if (hash !== sha256) throw new Error("It isn't the picture the service recorded")
+  return file
+}
 
 async function upload({ url, fields }, blob) {
   const form = new FormData()
