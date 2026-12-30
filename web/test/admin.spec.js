@@ -91,15 +91,25 @@ test('older reports, and the other lists', async ({ page }) => {
 
 test('a picture that is late, missing or lost is said', async ({ page }) => {
   await page.goto('/?page&report=r3')
-  await expect(page.getByText(/^The picture shows a few minutes after/)).toBeVisible()
+  await expect(page.getByText(/^The picture hasn't come yet/)).toBeVisible()
   await expect(button(page, 'Accept')).toBeDisabled()
   await expect(page.locator('.Report521__labels li')).toHaveText('here')
   await page.goto('/?page&report=r2')
   await expect(page.getByText('No picture.')).toBeVisible()
   await page.goto('/?page&report=r1&lostpicture')
   await expect(page.getByText("The picture didn't load.")).toBeVisible()
+  await expect(button(page, 'Accept')).toBeDisabled()
   await button(page, 'Try again').click()
   await expect(page.getByRole('img', { name: 'What the person saw' })).toBeVisible()
+  await expect(button(page, 'Accept')).toBeEnabled()
+})
+
+test('a file that is not the picture the service recorded is never shown', async ({ page }) => {
+  await page.goto('/?page&report=r1&swapped')
+  await expect(page.getByText("The picture didn't load.")).toBeVisible()
+  await expect(page.getByRole('img')).toHaveCount(0)
+  await expect(button(page, 'Accept')).toBeDisabled()
+  await expect(button(page, 'Decline')).toBeEnabled()
 })
 
 test('someone who is not an admin is told', async ({ page }) => {
@@ -145,17 +155,19 @@ test('a decision can be made once, and the focus stays on the report', async ({ 
   await page.goto('/?page&report=r1&lostpicture')
   await expect(button(page, 'Try again')).toBeVisible()
   await gate(page, '/status')
-  await button(page, 'Accept').press('Enter')
+  await answer(page).fill('x')
+  await button(page, 'Mark fixed').press('Enter')
   for (const name of ['Accept', 'Mark fixed', 'Decline', 'Try again']) await expect(button(page, name)).toBeDisabled()
   await release(page)
-  await expect(page.getByRole('heading', { name: 'Bug, Accepted' })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Bug, Fixed' })).toBeFocused()
 })
 
 test('a decision that fails changes nothing, and trying the picture again clears the error', async ({ page }) => {
   await page.goto('/?page&report=r1&lostpicture')
   await expect(button(page, 'Try again')).toBeVisible()
   await gate(page, '/status', true)
-  await button(page, 'Accept').click()
+  await answer(page).fill('x')
+  await button(page, 'Decline').click()
   await expect(page.getByRole('alert')).toContainText("We couldn't reach the server.")
   await expect(page.getByRole('alert')).toBeFocused()
   await button(page, 'Try again').click()
