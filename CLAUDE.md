@@ -29,7 +29,7 @@ service/internal/dynamotest  a fresh table on DynamoDB Local for each test; keep
 ## Tests
 - They need DynamoDB Local, and fail without it: `docker run -d --name report-dynamo -m 512m -p 127.0.0.1:8021:8000 amazon/dynamodb-local`. `DYNAMODB_LOCAL` points elsewhere.
 - Go on ares: `GOFLAGS=-p=4 GOMAXPROCS=4 nice -n 19 ionice -c3 go test ./internal/<pkg>`; check `uptime` and /proc/pressure/memory first (TEAM.md).
-- Web: `npm test` runs Playwright on the demo, two workers, about 20 s. CI adds WebKit, which ares can't run.
+- Web: `npm test` runs Playwright on the demo, two workers, about 20 s. CI adds WebKit. To run that on ares, use Playwright's own container (`mcr.microsoft.com/playwright:v<version>-noble`, `CI=1`, `--project webkit-phone`).
 - `git config core.hooksPath .githooks` turns on the gofmt gate.
 
 ## Deploy
