@@ -48,6 +48,7 @@ type fakeImages struct {
 	have   map[string]bool // "open/<id>"
 	log    []string
 	err    error
+	file   string // what the pictures hold
 	stuck  string // DeleteAll fails for this id
 	copied func() // runs after a copy, before the record changes
 }
@@ -62,7 +63,7 @@ func (f *fakeImages) Link(_ context.Context, folder, id string) (images.Link, er
 	if !f.have[folder+"/"+id] {
 		return images.Link{}, images.ErrNotFound
 	}
-	return images.Link{URL: "https://s3/" + folder + "/" + id, DeletedOn: "2027-04-06"}, nil
+	return images.Link{URL: "https://s3/" + folder + "/" + id, DeletedOn: "2027-04-06", SHA256: "sum of " + f.file}, nil
 }
 func (f *fakeImages) CopyToClosed(_ context.Context, id string) error {
 	f.log = append(f.log, "copy")
@@ -180,20 +181,42 @@ func TestCreateAndRead(t *testing.T) {
 			t.Errorf("image: %v, want %s", im, want)
 		}
 	}
-	g.images.have["open/"+id] = true
-	state("waiting") // it can still be replaced
-	g.now = g.now.Add(images.UploadTTL + time.Minute - time.Second)
+	accept := func(id string, want int) map[string]any {
+		t.Helper()
+		return g.do(boss, "POST", "reports/"+id+"/status", move("new", "accepted", ""), want)
+	}
+	g.now = g.now.Add(images.Settled - time.Second)
 	state("waiting")
-	if out := g.do(boss, "POST", "reports/"+id+"/status", move("new", "accepted", ""), 409); out["error"] != "too_recent" || out["retry_at"] != "2027-01-05T12:06:00Z" {
-		t.Errorf("accepted while its picture can change: %v", out)
+	if out := accept(id, 409); out["error"] != "picture_unseen" {
+		t.Errorf("accepted before its picture came: %v", out)
 	}
-	g.now = g.now.Add(time.Second)
+	g.images.have["open/"+id] = true
+	if out := accept(id, 409); out["error"] != "picture_unseen" {
+		t.Errorf("accepted with a picture nobody opened: %v", out)
+	}
 	state("ok")
-	if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["deleted_on"] != "2027-04-06" {
-		t.Errorf("the day the picture goes: %v", im)
+	if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["deleted_on"] != "2027-04-06" || im["sha256"] != "sum of " {
+		t.Errorf("image: %v", im)
 	}
-	delete(g.images.have, "open/"+id)
+	accept(id, 200)
+	// The sender's slow upload ends now. Nobody is shown it, on any route.
+	g.images.file = "another picture"
 	state("none")
+	if im := g.do(triage, "GET", "reports/"+id, "", 200)["image"].(map[string]any); len(im) != 1 || im["state"] != "none" {
+		t.Errorf("a swapped picture reached the script: %v", im)
+	}
+	g.images.file = ""
+	state("ok")
+
+	// None had come when an admin looked, so none ever does.
+	late := g.do("7", "POST", "reports", body(`,"image_type":"image/png"`), 201)["id"].(string)
+	g.now = g.now.Add(images.Settled)
+	g.do(boss, "GET", "reports/"+late, "", 200)
+	accept(late, 200)
+	g.images.have["open/"+late] = true
+	if im := g.do(triage, "GET", "reports/"+late, "", 200)["image"].(map[string]any); im["state"] != "none" {
+		t.Errorf("a late picture reached the script: %v", im)
+	}
 	g.images.err = errors.New("S3 is down")
 	g.do(boss, "GET", "reports/"+id, "", 500)
 	g.do("7", "POST", "reports", body(`,"image_type":"image/png"`), 500)
@@ -207,7 +230,7 @@ func TestCreateAndRead(t *testing.T) {
 		t.Errorf("plain: %v", got)
 	}
 	// The 500 above stored nothing.
-	if list := g.do("7", "GET", "mine", "", 200)["reports"].([]any); len(list) != 2 {
+	if list := g.do("7", "GET", "mine", "", 200)["reports"].([]any); len(list) != 3 {
 		t.Errorf("mine: %d", len(list))
 	}
 }
@@ -310,7 +333,7 @@ func TestAnswer(t *testing.T) {
 		}
 	}
 	g.do(boss, "POST", "reports/nope/status", move("new", "accepted", ""), 404)
-	g.now = g.now.Add(images.UploadTTL + time.Minute) // its picture has settled
+	g.do(boss, "GET", "reports/"+id, "", 200) // see its picture first
 	g.do(boss, "POST", "reports/"+id+"/status", move("new", "accepted", ""), 200)
 	if out := g.do(boss, "POST", "reports/"+id+"/status", move("new", "declined", "no"), 409); out["status"] != "accepted" {
 		t.Errorf("conflict: %v", out)
@@ -428,7 +451,7 @@ func TestTriageScope(t *testing.T) {
 	for _, status := range []string{"new", "fixed", "declined"} {
 		g.do(triage, "GET", "reports?status="+status, "", 403)
 	}
-	g.now = g.now.Add(images.UploadTTL + time.Minute) // its picture has settled
+	g.do(boss, "GET", "reports/"+id, "", 200) // see its picture first
 	g.do(boss, "POST", "reports/"+id+"/status", move("new", "accepted", ""), 200)
 	if list := g.do(triage, "GET", "reports?status=accepted", "", 200)["reports"].([]any); len(list) != 1 {
 		t.Errorf("accepted: %v", list)
@@ -503,9 +526,9 @@ func TestDeletePerson(t *testing.T) {
 	events.SetOutput(&logged)
 	defer events.SetOutput(os.Stdout)
 	id, other := g.send("7"), g.send("8")
-	g.now = g.now.Add(images.UploadTTL - time.Second)
-	if out := g.do(boss, "DELETE", "people/7/reports", "", 409); out["error"] != "too_recent" || out["retry_at"] != "2027-01-05T12:05:00Z" {
-		t.Errorf("while the form works: %v", out)
+	g.now = g.now.Add(images.Settled - time.Second)
+	if out := g.do(boss, "DELETE", "people/7/reports", "", 409); out["error"] != "too_recent" || out["retry_at"] != "2027-01-05T12:06:00Z" {
+		t.Errorf("while its picture can arrive: %v", out)
 	}
 	if logged.Len() != 0 {
 		t.Errorf("a refusal isn't a deletion: %s", logged.String())
@@ -513,7 +536,7 @@ func TestDeletePerson(t *testing.T) {
 	g.now = g.now.Add(time.Second)
 	g.images.err = errors.New("S3 is down")
 	g.do(boss, "DELETE", "people/7/reports", "", 500)
-	if want := `{"at":"2027-01-05T12:05:00Z","event":"REPORTS_DELETED","sub":"7"}` + "\n"; logged.String() != want {
+	if want := `{"at":"2027-01-05T12:06:00Z","event":"REPORTS_DELETED","sub":"7"}` + "\n"; logged.String() != want {
 		t.Errorf("logged %s before the first delete, want %s", logged.String(), want)
 	}
 	g.images.err = nil
@@ -532,7 +555,7 @@ func TestDeletePerson(t *testing.T) {
 	g.images.stuck = g.send("9")
 	g.now = g.now.Add(time.Minute)
 	g.send("9")
-	g.now = g.now.Add(images.UploadTTL)
+	g.now = g.now.Add(images.Settled)
 	g.do(boss, "DELETE", "people/9/reports", "", 500)
 	if strings.Count(logged.String(), `"sub":"9"`) != 1 {
 		t.Errorf("a half-done deletion logged %q", logged.String())

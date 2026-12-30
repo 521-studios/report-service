@@ -3,6 +3,7 @@ package images
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -147,6 +148,9 @@ func TestLink(t *testing.T) {
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
+		}
+		if sum := fmt.Sprintf("%x", sha256.Sum256([]byte(f.objects["b/"+name]))); link.SHA256 != sum {
+			t.Errorf("%s: sum %s, want %s", name, link.SHA256, sum)
 		}
 		if gone := map[string]string{Open: "2028-01-06", Closed: "2027-04-06"}[folder]; link.DeletedOn != gone {
 			t.Errorf("%s: deleted on %s, want %s", name, link.DeletedOn, gone)

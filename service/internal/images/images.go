@@ -12,7 +12,9 @@ package images
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
@@ -36,7 +38,11 @@ const (
 	// UploadTTL is how long the form works. It can be used again until then,
 	// so it is short.
 	UploadTTL = 5 * time.Minute
-	linkTTL   = 5 * time.Minute
+	// Settled is how long after its report we wait for a picture. S3 checks the
+	// form when an upload starts, so one can finish after the form has expired
+	// (seen 100 s later, and stamped with its start). This allows it a minute.
+	Settled = UploadTTL + time.Minute
+	linkTTL = 5 * time.Minute
 
 	// Open and Closed are the folders; the lifecycle rules are keyed on them.
 	Open   = "open"
@@ -92,6 +98,7 @@ func (s *Store) PresignUpload(ctx context.Context, id, contentType string) (Uplo
 type Link struct {
 	URL       string
 	DeletedOn string // 2027-04-06
+	SHA256    string // of the file, in hex
 }
 
 // Link checks the image's bytes first. A file that isn't a still picture we
@@ -126,7 +133,8 @@ func (s *Store) Link(ctx context.Context, folder, id string) (Link, error) {
 	}
 	// S3 counts whole days, then waits for the next midnight UTC.
 	gone := aws.ToTime(out.LastModified).UTC().AddDate(0, 0, days[folder]+1)
-	return Link{URL: req.URL, DeletedOn: gone.Format(time.DateOnly)}, nil
+	sum := sha256.Sum256(data)
+	return Link{URL: req.URL, DeletedOn: gone.Format(time.DateOnly), SHA256: hex.EncodeToString(sum[:])}, nil
 }
 
 // CopyToClosed starts the 90-day clock. The original stays until DeleteOpen,

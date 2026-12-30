@@ -266,6 +266,25 @@ func TestMoveAndSeen(t *testing.T) {
 	}
 }
 
+func TestPin(t *testing.T) {
+	s := newStore(t)
+	r := create(t, s, report("7", time.Now()))
+	for _, picture := range []string{"first", "second", NoPicture} {
+		if got, err := s.Pin(t.Context(), r.ID, picture); err != nil || got != "first" {
+			t.Errorf("pin %s: %q %v", picture, got, err)
+		}
+	}
+	if got, err := s.Get(t.Context(), r.ID); err != nil || got.Picture != "first" || got.Note != r.Note {
+		t.Errorf("after: %+v %v", got, err)
+	}
+	if _, err := s.Pin(t.Context(), "nope", "x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("no such report: %v", err)
+	}
+	if _, err := s.Get(t.Context(), "nope"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("pinning made a report: %v", err)
+	}
+}
+
 func TestDeletePerson(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	create(t, s, report("7", day))

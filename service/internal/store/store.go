@@ -80,7 +80,13 @@ type Report struct {
 	EncounterID string `json:"encounter_id,omitempty" dynamodbav:"encounter_id,omitempty"`
 	// Image is the folder holding the image, or "" if none was offered.
 	Image string `json:"-" dynamodbav:"image,omitempty"`
+	// Picture is the image's SHA-256 when an admin first opened the report,
+	// NoPicture if none had come by then, or "" before that.
+	Picture string `json:"-" dynamodbav:"picture,omitempty"`
 }
+
+// NoPicture is a Report's Picture when its image never came.
+const NoPicture = "none"
 
 var (
 	ErrNotFound     = errors.New("store: no such report")
@@ -309,6 +315,27 @@ func (s *Store) Move(ctx context.Context, id string, from, to Status, reply, ima
 		return fmt.Errorf("store: move: %w", err)
 	}
 	return nil
+}
+
+// Pin records which picture a report has, once: it returns the one recorded
+// first, whoever asks later.
+func (s *Store) Pin(ctx context.Context, id, picture string) (string, error) {
+	out, err := s.DB.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: &s.Table, Key: key("REPORT#" + id),
+		UpdateExpression:          aws.String("SET picture = if_not_exists(picture, :picture)"),
+		ConditionExpression:       aws.String("attribute_exists(pk)"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{":picture": str(picture)},
+		ReturnValues:              types.ReturnValueUpdatedNew,
+	})
+	var gone *types.ConditionalCheckFailedException
+	switch {
+	case errors.As(err, &gone):
+		return "", ErrNotFound
+	case err != nil:
+		return "", fmt.Errorf("store: pin: %w", err)
+	}
+	rep, err := decode[Report](out.Attributes)
+	return rep.Picture, err
 }
 
 // Seen clears the dot on a person's own report. Someone else's, or one that
