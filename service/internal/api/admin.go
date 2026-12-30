@@ -62,7 +62,7 @@ func (s *server) load(w http.ResponseWriter, r *http.Request, acceptedOnly bool)
 }
 
 type image struct {
-	State string `json:"state"` // ok, waiting (it may still arrive) or none
+	State string `json:"state"` // ok, waiting (it can still arrive or change) or none
 	URL   string `json:"url,omitempty"`
 	// DeletedOn is the day the picture goes, also if the report is reopened.
 	DeletedOn string `json:"deleted_on,omitempty"`
@@ -74,7 +74,10 @@ func (s *server) get(w http.ResponseWriter, r *http.Request, acceptedOnly bool) 
 		return
 	}
 	im := image{State: "none"}
-	if rep.Image != "" {
+	switch {
+	case s.now().Before(settles(rep)):
+		im.State = "waiting"
+	case rep.Image != "":
 		link, err := s.images.Link(r.Context(), rep.Image, rep.ID)
 		switch {
 		case err == nil:
@@ -82,14 +85,22 @@ func (s *server) get(w http.ResponseWriter, r *http.Request, acceptedOnly bool) 
 		case !errors.Is(err, images.ErrNotFound):
 			internal(w, err)
 			return
-		case s.now().Before(rep.CreatedAt.Add(images.UploadTTL)):
-			im.State = "waiting"
 		}
 	}
 	writeJSON(w, http.StatusOK, struct {
 		store.Report
 		Image image `json:"image"`
 	}{rep, im})
+}
+
+// settles is when a report's picture can no longer change. Its upload form works
+// more than once, so until then a sender could swap the picture an admin has
+// just seen or accepted. The minute is for an upload that began in time.
+func settles(rep store.Report) time.Time {
+	if rep.Image != images.Open {
+		return time.Time{} // none, or a copy the form can't reach
+	}
+	return rep.CreatedAt.Add(images.UploadTTL + time.Minute)
 }
 
 // move changes a report's status. The caller names the status it saw, so two
@@ -128,6 +139,10 @@ func (s *server) move(w http.ResponseWriter, r *http.Request, acceptedOnly bool)
 	}
 	if rep.Status != in.From {
 		conflict(w, rep.Status)
+		return
+	}
+	if at := settles(rep); in.To == store.Accepted && s.now().Before(at) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "too_recent", "retry_at": at})
 		return
 	}
 	// Copy, update the record, then delete the original (images.CopyToClosed).

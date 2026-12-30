@@ -180,16 +180,19 @@ func TestCreateAndRead(t *testing.T) {
 			t.Errorf("image: %v, want %s", im, want)
 		}
 	}
-	state("waiting")
 	g.images.have["open/"+id] = true
+	state("waiting") // it can still be replaced
+	g.now = g.now.Add(images.UploadTTL + time.Minute - time.Second)
+	state("waiting")
+	if out := g.do(boss, "POST", "reports/"+id+"/status", move("new", "accepted", ""), 409); out["error"] != "too_recent" || out["retry_at"] != "2027-01-05T12:06:00Z" {
+		t.Errorf("accepted while its picture can change: %v", out)
+	}
+	g.now = g.now.Add(time.Second)
 	state("ok")
 	if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["deleted_on"] != "2027-04-06" {
 		t.Errorf("the day the picture goes: %v", im)
 	}
 	delete(g.images.have, "open/"+id)
-	g.now = g.now.Add(images.UploadTTL - time.Second)
-	state("waiting")
-	g.now = g.now.Add(time.Second)
 	state("none")
 	g.images.err = errors.New("S3 is down")
 	g.do(boss, "GET", "reports/"+id, "", 500)
@@ -307,6 +310,7 @@ func TestAnswer(t *testing.T) {
 		}
 	}
 	g.do(boss, "POST", "reports/nope/status", move("new", "accepted", ""), 404)
+	g.now = g.now.Add(images.UploadTTL + time.Minute) // its picture has settled
 	g.do(boss, "POST", "reports/"+id+"/status", move("new", "accepted", ""), 200)
 	if out := g.do(boss, "POST", "reports/"+id+"/status", move("new", "declined", "no"), 409); out["status"] != "accepted" {
 		t.Errorf("conflict: %v", out)
@@ -424,6 +428,7 @@ func TestTriageScope(t *testing.T) {
 	for _, status := range []string{"new", "fixed", "declined"} {
 		g.do(triage, "GET", "reports?status="+status, "", 403)
 	}
+	g.now = g.now.Add(images.UploadTTL + time.Minute) // its picture has settled
 	g.do(boss, "POST", "reports/"+id+"/status", move("new", "accepted", ""), 200)
 	if list := g.do(triage, "GET", "reports?status=accepted", "", 200)["reports"].([]any); len(list) != 1 {
 		t.Errorf("accepted: %v", list)

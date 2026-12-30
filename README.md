@@ -32,8 +32,8 @@ Refusals: 403 `blocked`; 429 `daily_limit` (10 a person a day, UTC) or `service_
 | Route | |
 |---|---|
 | `GET /reports?status=&before=` | 50 at a time, newest first. Pass `next` as `before` for more |
-| `GET /reports/{id}` | the whole report. `image` is `{state, url, deleted_on}`: `ok` with a link that lasts 5 minutes and the day the picture is deleted, `waiting` while it can still arrive, or `none` |
-| `POST /reports/{id}/status` | `{from, to, reply}`. `from` is the status you saw; if it has changed, 409 `status_changed` with the current one. `fixed` and `declined` need a one-line `reply` for the reporter; `accepted` takes none |
+| `GET /reports/{id}` | the whole report. `image` is `{state, url, deleted_on}`: `ok` with a link that lasts 5 minutes and the day the picture is deleted, `waiting` for the first 6 minutes, while it can still arrive or be replaced, or `none` |
+| `POST /reports/{id}/status` | `{from, to, reply}`. `from` is the status you saw; if it has changed, 409 `status_changed` with the current one. `fixed` and `declined` need a one-line `reply` for the reporter; `accepted` takes none, and answers 409 `too_recent` with `retry_at` while the picture is `waiting` |
 
 A closed report can be opened again (`to: accepted`) or answered again, but its picture is still deleted 90 days after it was first closed.
 
