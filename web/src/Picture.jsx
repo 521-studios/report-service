@@ -55,7 +55,9 @@ export default function Picture({ picture, tool, marks, addMark, locked }) {
   }
   const lift = (e) => fingers.current.delete(e.pointerId)
   const up = (e) => {
-    if (lift(e) && drawing) addMark(drawing)
+    // From where it was lifted: the last move may not have been drawn yet.
+    const drawn = lift(e) && drag && !locked && markFromDrag(tool, drag.from, point(e), picture)
+    if (drawn) addMark(drawn)
     setDrag(null)
   }
   // zooming stays set until the next first finger, so the click a pinch may end in places no label.

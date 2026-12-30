@@ -37,9 +37,9 @@ export const moveReport = (call, id, change) => ask(call, `/reports/${encodeURIC
 
 // A report's picture, only if it's the file the service recorded.
 export async function getPicture({ url, sha256 }) {
-  const response = await fetch(url, { referrerPolicy: 'no-referrer' }).catch((cause) => { throw new Error("The picture didn't load.", { cause }) })
-  if (!response.ok) throw new Error("The picture didn't load.", { cause: response.status })
-  const file = await response.blob()
+  const file = await fetch(url, { referrerPolicy: 'no-referrer' })
+    .then((response) => response.ok ? response.blob() : Promise.reject(new Error(`${response.status}`)))
+    .catch((cause) => { throw new Error("The picture didn't load.", { cause }) })
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())), (b) => b.toString(16).padStart(2, '0')).join('')
   if (hash !== sha256) throw new Error("This isn't the picture the service recorded, so it isn't shown.")
   return file
