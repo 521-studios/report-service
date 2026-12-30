@@ -9,6 +9,7 @@ service/internal/api         routes under /api/report: reporter.go (send, my rep
 service/internal/auth        JWKS verifier (copied from membership-service) and identify.go: who may call
 service/internal/store       one DynamoDB table (REPORT#, LIMIT#, BLOCK#) with indexes by_status and by_sub
 service/internal/images      the private bucket: upload form, checked link, copy, delete
+terraform                    Lambda and Function URL, table, bucket, origin-verify secret, alarms (to 521studios-<env>-alarms); <env>.tfvars holds the issuer, SPA client ids and app origins
 service/internal/dynamotest  a fresh table on DynamoDB Local for each test; keep its shape in step with terraform's
 ```
 
@@ -25,3 +26,9 @@ service/internal/dynamotest  a fresh table on DynamoDB Local for each test; keep
 - They need DynamoDB Local, and fail without it: `docker run -d --name report-dynamo -m 512m -p 127.0.0.1:8021:8000 amazon/dynamodb-local`. `DYNAMODB_LOCAL` points elsewhere.
 - Go on ares: `GOFLAGS=-p=4 GOMAXPROCS=4 nice -n 19 ionice -c3 go test ./internal/<pkg>`; check `uptime` and /proc/pressure/memory first (TEAM.md).
 - `git config core.hooksPath .githooks` turns on the gofmt gate.
+
+## Deploy
+- Staging applies on every merge to main. Production is a manual `workflow_dispatch`, only with Devon's approval. A plan that deletes anything is refused without `confirm_destroy`.
+- 521-infra owns the deploy role and the runtime role's boundary (infra) and the `/api/report/*` routes on the four apps' CloudFront (infra-frontend). A new AWS permission needs the boundary changed first.
+- Production's origin-verify value is Devon's to set; terraform creates only the empty secret there.
+- A new app needs its client id and origin in both tfvars, its name in `internal/api`, and a route.
