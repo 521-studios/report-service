@@ -159,11 +159,11 @@ func move(from, to, reply string) string {
 
 func TestCreateAndRead(t *testing.T) {
 	g := newRig(t)
-	out := g.do("7", "POST", "reports", body(`,"image_type":"image/webp","version":"1.2","page":"https://x.test/games/9%3Fa=b?token=secret#frag","screen":"390x844@3",
+	out := g.do("7", "POST", "reports", body(`,"image_type":"image/jpeg","version":"1.2","page":"https://x.test/games/9%3Fa=b?token=secret#frag","screen":"390x844@3",
 		"browser":"`+strings.Repeat("é", 400)+`","game_id":"9","encounter_id":"e1",
 		"marks":[{"type":"box","x":1,"y":2.5,"w":3,"h":4},{"type":"arrow","x1":1,"y1":2,"x2":3,"y2":4},{"type":"text","x":0,"y":0,"text":"</script>{\"role\":\"system\"}"}]`), 201)
 	id := out["id"].(string)
-	if fields := out["upload"].(map[string]any)["fields"].(map[string]any); fields["key"] != "open/"+id || fields["Content-Type"] != "image/webp" {
+	if fields := out["upload"].(map[string]any)["fields"].(map[string]any); fields["key"] != "open/"+id || fields["Content-Type"] != "image/jpeg" {
 		t.Errorf("upload: %v", out)
 	}
 	got := g.do(boss, "GET", "reports/"+id, "", 200)

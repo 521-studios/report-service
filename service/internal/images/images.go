@@ -10,12 +10,15 @@
 package images
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg" // for image.DecodeConfig
+	_ "image/png"
 	"io"
-	"net/http"
-	"slices"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -27,6 +30,9 @@ import (
 const (
 	// MaxBytes caps one upload (the POST policy's content-length-range).
 	MaxBytes = 5 << 20
+	// maxPixels keeps a small file from filling the memory of whoever opens it.
+	// The largest screen we send is 8K, 33 million.
+	maxPixels = 50_000_000
 	// UploadTTL is how long the form works. It can be used again until then,
 	// so it is short.
 	UploadTTL = 5 * time.Minute
@@ -41,10 +47,10 @@ const (
 var days = map[string]int{Open: 365, Closed: 90}
 
 // Types are the image types a report may carry.
-var Types = []string{"image/png", "image/jpeg", "image/webp"}
+var Types = []string{"image/png", "image/jpeg"}
 
 // ErrNotFound means there is no usable image: nothing arrived, or what did
-// wasn't one of Types.
+// wasn't a still picture of one of Types.
 var ErrNotFound = errors.New("images: not found")
 
 type Store struct {
@@ -88,21 +94,21 @@ type Link struct {
 	DeletedOn string // 2027-04-06
 }
 
-// Link checks the image's bytes first. A file that isn't an image is deleted,
-// and is ErrNotFound.
+// Link checks the image's bytes first. A file that isn't a still picture we
+// take is deleted, and is ErrNotFound.
 func (s *Store) Link(ctx context.Context, folder, id string) (Link, error) {
 	key := folder + "/" + id
-	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key, Range: aws.String("bytes=0-511")})
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
 	if err != nil {
 		return Link{}, s.wrap("read", err)
 	}
-	head, err := io.ReadAll(io.LimitReader(out.Body, 512))
+	data, err := io.ReadAll(io.LimitReader(out.Body, MaxBytes))
 	out.Body.Close()
 	if err != nil {
 		return Link{}, fmt.Errorf("images: read: %w", err)
 	}
-	found := http.DetectContentType(head)
-	if !slices.Contains(Types, found) {
+	found := stillType(data)
+	if found == "" {
 		if err := s.delete(ctx, key); err != nil {
 			return Link{}, err
 		}
@@ -161,4 +167,27 @@ func (s *Store) wrap(op string, err error) error {
 		return ErrNotFound
 	}
 	return fmt.Errorf("images: %s: %w", op, err)
+}
+
+// stillType is the type of a still picture of a sane size, or "". Animation is
+// refused because programs disagree about which frame to show: an admin could
+// approve one picture, and the next reader open another.
+func stillType(data []byte) string {
+	size, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || size.Width*size.Height > maxPixels || format == "png" && animated(data) {
+		return ""
+	}
+	return "image/" + format
+}
+
+// animated looks for an acTL chunk. After the 8-byte signature, a PNG is chunks
+// of a 4-byte length, a 4-byte type, the data and a 4-byte checksum.
+func animated(png []byte) bool {
+	for rest := png[8:]; len(rest) >= 8; {
+		if string(rest[4:8]) == "acTL" {
+			return true
+		}
+		rest = rest[min(len(rest), 12+int(binary.BigEndian.Uint32(rest))):]
+	}
+	return false
 }

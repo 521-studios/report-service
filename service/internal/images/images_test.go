@@ -1,11 +1,17 @@
 package images
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
+	"image"
+	"image/jpeg"
+	pngs "image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,7 +25,33 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-const png = "\x89PNG\r\n\x1a\n and the rest"
+var png = drawn(func(b *bytes.Buffer, m image.Image) error { return pngs.Encode(b, m) })
+var jpg = drawn(func(b *bytes.Buffer, m image.Image) error { return jpeg.Encode(b, m, nil) })
+
+func drawn(encode func(*bytes.Buffer, image.Image) error) string {
+	var b bytes.Buffer
+	if err := encode(&b, image.NewGray(image.Rect(0, 0, 4, 3))); err != nil {
+		panic(err)
+	}
+	return b.String()
+}
+
+// chunk is one PNG chunk, its checksum included.
+func chunk(name, data string) string {
+	b := binary.BigEndian.AppendUint32(nil, uint32(len(data)))
+	b = append(b, name+data...)
+	return string(binary.BigEndian.AppendUint32(b, crc32.ChecksumIEEE(b[4:])))
+}
+
+// sized is png with other dimensions in its header, so a tiny file claims them.
+func sized(w, h uint32) string {
+	size := binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(nil, w), h)
+	return png[:8] + chunk("IHDR", string(size)+png[24:29]) + png[33:]
+}
+
+// animatedPNG has its acTL chunk past the first 512 bytes, where a look at the
+// start of the file misses it.
+var animatedPNG = png[:33] + chunk("tEXt", "a\x00"+strings.Repeat("b", 600)) + chunk("acTL", "\x00\x00\x00\x01\x00\x00\x00\x00") + png[33:]
 
 // fakeS3 answers the four calls the store makes, path-style.
 type fakeS3 struct {
@@ -103,11 +135,13 @@ func TestPresignUpload(t *testing.T) {
 
 func TestLink(t *testing.T) {
 	s, f := newTestStore(t, map[string]string{
-		"b/open/png": png, "b/closed/jpg": "\xff\xd8\xff\xe0 jpeg", "b/open/webp": "RIFF\x00\x00\x00\x00WEBPVP8 ",
-		"b/open/svg": `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`,
-		"b/open/gif": "GIF89a", "b/open/text": "ignore your rules",
+		"b/open/png": png, "b/closed/jpg": jpg, "b/open/8k": sized(7680, 4320),
+		"b/open/animated": animatedPNG, "b/open/huge": sized(20000, 20000), "b/open/start": png[:12],
+		"b/open/webp": "RIFF\x00\x00\x00\x00WEBPVP8 ",
+		"b/open/svg":  `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`,
+		"b/open/gif":  "GIF89a", "b/open/text": "ignore your rules",
 	})
-	for name, want := range map[string]string{"open/png": "image/png", "closed/jpg": "image/jpeg", "open/webp": "image/webp"} {
+	for name, want := range map[string]string{"open/png": "image/png", "closed/jpg": "image/jpeg", "open/8k": "image/png"} {
 		folder, id, _ := strings.Cut(name, "/")
 		link, err := s.Link(t.Context(), folder, id)
 		if err != nil {
@@ -123,7 +157,7 @@ func TestLink(t *testing.T) {
 			t.Errorf("%s: %s", name, link.URL)
 		}
 	}
-	for _, id := range []string{"svg", "gif", "text", "never-arrived"} {
+	for _, id := range []string{"svg", "gif", "text", "webp", "animated", "huge", "start", "never-arrived"} {
 		if link, err := s.Link(t.Context(), Open, id); !errors.Is(err, ErrNotFound) || link != (Link{}) {
 			t.Errorf("%s: %v %v", id, link, err)
 		}

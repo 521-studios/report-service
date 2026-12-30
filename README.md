@@ -23,7 +23,7 @@ A backend sends a service token in `X-Service-Token` instead (audience `report-<
 
 `marks` are up to 100 shapes in image pixels: `{type: "box", x, y, w, h}`, `{type: "arrow", x1, y1, x2, y2}` or `{type: "text", x, y, text}`.
 
-With `image_type` (`image/png`, `image/jpeg` or `image/webp`), `upload` is `{url, fields}`. POST them to `url` as `multipart/form-data`, every field first and then `file`, within 5 minutes and up to 5 MB. A failed upload leaves the report without its picture; there is nothing to tell the service.
+With `image_type` (`image/png` or `image/jpeg`), `upload` is `{url, fields}`. POST them to `url` as `multipart/form-data`, every field first and then `file`, within 5 minutes and up to 5 MB. A failed upload leaves the report without its picture; there is nothing to tell the service. So does a file that isn't a still picture of at most 50 million pixels.
 
 Refusals: 403 `blocked`; 429 `daily_limit` (10 a person a day, UTC) or `service_daily_limit` (200 in all); 400 `invalid_request` with `error_description`; 413 `too_large`.
 
