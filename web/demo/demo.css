@@ -1,4 +1,4 @@
-body { margin: 0; background: #20242b; color: #e8e8e8; font: 16px/1.5 system-ui, sans-serif; }
+body { --report521-top: 104px; margin: 0; background: #20242b; color: #e8e8e8; font: 16px/1.5 system-ui, sans-serif; }
 .band, .bar { position: sticky; z-index: 2; display: flex; align-items: center; justify-content: space-between; padding: 4px 16px; }
 .band { top: 0; height: 48px; background: #F79639; color: #1b1b1b; }
 .band h1 { margin: 0; font-size: 20px; }

@@ -5,6 +5,9 @@ const SAYS = {
   blocked: "You can't send reports.",
   daily_limit: "You've sent 10 reports today, which is the most we take. Try again tomorrow.",
   service_daily_limit: "We've had too many reports today. Try again tomorrow.",
+  admin_only: 'Only 521 app admins can read these.',
+  invalid_token: 'Your sign-in has run out. Reload the page.',
+  report_not_found: "That report isn't there. It may have been deleted.",
 }
 
 async function ask(call, path, body) {
@@ -25,6 +28,11 @@ async function ask(call, path, body) {
 export const getSummary = (call) => ask(call, '/summary')
 export const getMine = async (call) => (await ask(call, '/mine')).reports
 export const markSeen = (call, ids) => ask(call, '/mine/seen', { ids })
+
+// For admins.
+export const getReports = (call, status, before) => ask(call, `/reports?${new URLSearchParams({ status, ...(before && { before }) })}`)
+export const getReport = (call, id) => ask(call, `/reports/${encodeURIComponent(id)}`)
+export const moveReport = (call, id, change) => ask(call, `/reports/${encodeURIComponent(id)}/status`, change)
 
 async function upload({ url, fields }, blob) {
   const form = new FormData()

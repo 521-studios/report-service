@@ -11,7 +11,7 @@ service/internal/store       one DynamoDB table (REPORT#, LIMIT#, BLOCK#) with i
 service/internal/images      the private bucket: upload form, checked link, copy, delete
 terraform                    Lambda and Function URL, table, bucket, origin-verify secret, alarms (to 521studios-<env>-alarms); <env>.tfvars holds the issuer, SPA client ids and app origins
 bin/triage                   the PM's script (rpt:triage): list, show and close accepted reports
-web/src                      the button other apps install (package.json is at the root for that): index.jsx is its API; picture.js burns in Cover and redraws photos
+web/src                      the button other apps install (package.json is at the root for that): index.jsx is its API, AdminPage.jsx the admin page (Encounter Builder mounts it); picture.js burns in Cover and redraws photos
 web/demo                     a pretend app and service, for looking and for the tests
 service/internal/dynamotest  a fresh table on DynamoDB Local for each test; keep its shape in step with terraform's
 ```

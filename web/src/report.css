@@ -44,6 +44,14 @@
 
 .Report521 {
   box-sizing: border-box;
+  background: #1b1b1b;
+  color: #ececec;
+  color-scheme: dark;
+  font-size: 16px;
+  line-height: 1.4;
+  text-align: left;
+}
+dialog.Report521 {
   width: 100vw;
   height: 100dvh;
   max-width: none;
@@ -51,17 +59,11 @@
   margin: 0;
   padding: 0;
   border: 0;
-  background: #1b1b1b;
-  color: #ececec;
-  color-scheme: dark;
-  font-size: 16px;
-  line-height: 1.4;
-  text-align: left;
   overscroll-behavior: contain;
 }
 .Report521 *, .Report521 *::before { box-sizing: border-box; }
 .Report521 [hidden] { display: none; }
-.Report521 :is(p, h2, ul, fieldset, legend) { margin: 0; padding: 0; border: 0; color: inherit; }
+.Report521 :is(p, h2, h3, ul, dl, dd, figure, fieldset, legend) { margin: 0; padding: 0; border: 0; color: inherit; }
 .Report521 button {
   min-height: 44px;
   margin: 0;
@@ -184,6 +186,62 @@
 .Report521__reply { grid-column: 1 / -1; }
 
 .Report521__sent { display: grid; place-content: center; justify-items: center; gap: 16px; height: 100%; padding: 16px; text-align: center; font-size: 20px; }
+
+/* The admin page: the list, then the open report with its words beside its picture. */
+.Report521__admin { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 24px; align-items: start; padding: 16px; }
+.Report521__list {
+  position: sticky;
+  top: var(--report521-top, 0px);
+  display: grid;
+  gap: 12px;
+  max-height: calc(100dvh - var(--report521-top, 0px));
+  margin: -6px;
+  padding: 6px; /* room for a focus ring */
+  overflow-y: auto;
+}
+.Report521__tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.Report521__tabs button { padding: 0 9px; }
+.Report521__list ul { list-style: none; }
+.Report521__list li { margin: 0; border-top: 1px solid #444; }
+.Report521 .Report521__list li button { display: grid; gap: 2px; width: 100%; padding: 10px 8px; border: 0; border-radius: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.Report521 .Report521__list li button:hover { background: #ffffff0f; }
+.Report521 .Report521__list li button[aria-current] { background: #333; box-shadow: inset 4px 0 #F79639; }
+.Report521__list :is(.Report521__when, .Report521__status) { font-size: 14px; text-align: left; }
+.Report521__report { display: grid; grid-template: auto auto 1fr / 360px minmax(0, 1fr); gap: 16px 24px; align-items: start; }
+.Report521__report > * { grid-column: 1; }
+.Report521__report > :is(.Report521__shot, .Report521__nopicture) { grid-area: 1 / 2 / span 3; }
+.Report521__said { display: grid; gap: 12px; min-width: 0; }
+.Report521__said h3 { font-size: 20px; font-weight: 700; scroll-margin-top: calc(var(--report521-top, 0px) + 72px); }
+.Report521__said h3:focus { outline: none; } /* focused by us, to read it out */
+.Report521__words { max-width: 70ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.Report521__decide { display: grid; gap: 8px; justify-items: start; padding: 12px; border: 1px solid #444; border-radius: 6px; background: #262626; }
+.Report521__decide > p { font-size: 14px; }
+.Report521 .Report521__decide label { display: grid; gap: 4px; width: 100%; margin: 0; color: inherit; font-weight: 700; }
+.Report521 .Report521__decide input { width: 100%; min-height: 44px; margin: 0; padding: 0 8px; border: 1px solid #767676; border-radius: 6px; background: #111; color: #ececec; font: inherit; font-weight: 400; }
+.Report521__decide .Report521__buttons :last-child { margin-left: 0; }
+.Report521__report dl { display: grid; gap: 4px; font-size: 14px; }
+.Report521__report dl div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; }
+.Report521__report dt { margin: 0; color: #b5b5b5; font-weight: 400; }
+.Report521__report dd { overflow-wrap: anywhere; }
+.Report521 .Report521__back { display: none; justify-self: start; }
+.Report521__shot { display: grid; gap: 12px; min-width: 0; }
+.Report521__shot .Report521__tools p { flex-basis: auto; }
+.Report521__scroll { overflow: auto; }
+.Report521__scroll .Report521__picture { width: min(100%, var(--wide, 100%), 78dvh * var(--shape, 1)); }
+.Report521__scroll[data-full] .Report521__picture { width: var(--wide); }
+.Report521__scroll .Report521__marks { cursor: auto; pointer-events: none; }
+.Report521__nopicture { display: grid; gap: 12px; justify-items: start; color: #b5b5b5; }
+@media (max-width: 1100px) { /* the picture comes before the decision */
+  .Report521__report { grid-template: none / minmax(0, 1fr); }
+  .Report521__report > :is(.Report521__shot, .Report521__nopicture) { grid-area: auto; }
+}
+@media (max-width: 700px) {
+  .Report521__admin { grid-template-columns: minmax(0, 1fr); }
+  .Report521__list { position: static; max-height: none; overflow: visible; }
+  .Report521__admin[data-open] .Report521__list, .Report521__pick { display: none; }
+  .Report521 .Report521__back { display: block; }
+  .Report521__shot .Report521__tools { padding: 0; }
+}
 
 /* Phones: about half for the picture, its tools under it, then the form, which
    scrolls by itself; Cancel and Send stay at the bottom. On a short screen the

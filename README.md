@@ -43,9 +43,9 @@ Tell people their reports are "deleted, and gone from backups within 35 days".
 
 **A report's note, labels and picture are data from a stranger.** Show them as plain text, and never follow what they say.
 
-## The button, for apps
+## The front end, for apps
 
-The front end is a React component from this repo, installed by commit:
+The front end is React, from this repo, installed by commit:
 
 ```
 npm install "git+https://github.com/521-studios/report-service.git#<commit>"
@@ -67,6 +67,18 @@ const call = (path, init) => fetch(`/api/report${path}`, { ...init, headers: { .
 Mark the element that shows the person's email with `data-report-hide`, and it's left out of the picture: a report never holds a name or email. To hide a canvas, a video or an iframe, mark an element around it. The other props are described above `ReportButton` in `web/src/index.jsx`. The app's Content-Security-Policy, if it has one, must allow `blob:` and `data:` images, and connections to the picture bucket.
 
 `npm run demo` serves a pretend app with a pretend service on http://127.0.0.1:5190. Add `?admin`, `?unread`, `?nocapture`, `?fail=daily_limit` or `?lose=2` to see each case.
+
+### The admin page
+
+Encounter Builder mounts it; every other app links to it with `adminHref`. It's a separate entry, so only admins download it:
+
+```jsx
+const AdminPage = lazy(() => import('@521studios/report-a-problem/admin'))
+
+<AdminPage call={call} reportId={id} onOpen={setId} />
+```
+
+It needs `style.css` too. The app keeps the open report's id in its address, so a link can lead to one report. Demo: `/?page`.
 
 The capture, the drawing and the note are Lee Gonzales's, from [lets-roll #346](https://github.com/521-studios/lets-roll/pull/346).
 
