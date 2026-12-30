@@ -1,0 +1,153 @@
+// Package images keeps reports' screenshots in a private S3 bucket. The
+// browser uploads with a presigned POST, so what arrives is whatever the
+// uploader sent: every open checks the bytes again and signs the link with the
+// type found there.
+//
+// Retention is two lifecycle rules, with no scheduled job: open/ expires after
+// 365 days and closed/ after 90. Closing a report copies its image to closed/,
+// which restarts the clock. The bucket must stay unversioned, or a delete
+// would keep the old copy.
+package images
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
+)
+
+const (
+	// MaxBytes caps one upload (the POST policy's content-length-range).
+	MaxBytes = 5 << 20
+	// UploadTTL is how long the form works. It can be used again until then,
+	// so it is short.
+	UploadTTL = 5 * time.Minute
+	linkTTL   = 5 * time.Minute
+
+	// Open and Closed are the folders; the lifecycle rules are keyed on them.
+	Open   = "open"
+	Closed = "closed"
+)
+
+// Types are the image types a report may carry.
+var Types = []string{"image/png", "image/jpeg", "image/webp"}
+
+// ErrNotFound means there is no usable image: nothing arrived, or what did
+// wasn't one of Types.
+var ErrNotFound = errors.New("images: not found")
+
+type Store struct {
+	client *s3.Client
+	bucket string
+}
+
+func New(client *s3.Client, bucket string) *Store {
+	return &Store{client: client, bucket: bucket}
+}
+
+// Upload is a form for one browser POST straight to S3.
+type Upload struct {
+	URL    string            `json:"url"`
+	Fields map[string]string `json:"fields"`
+}
+
+// PresignUpload returns the form for report id's image. The declared type is
+// only what S3 stores; Link never trusts it.
+func (s *Store) PresignUpload(ctx context.Context, id, contentType string) (Upload, error) {
+	req, err := s3.NewPresignClient(s.client).PresignPostObject(ctx, &s3.PutObjectInput{
+		Bucket: &s.bucket,
+		Key:    aws.String(Open + "/" + id),
+	}, func(o *s3.PresignPostOptions) {
+		o.Expires = UploadTTL
+		o.Conditions = []any{
+			[]any{"content-length-range", 1, MaxBytes},
+			map[string]string{"Content-Type": contentType},
+		}
+	})
+	if err != nil {
+		return Upload{}, fmt.Errorf("images: presign upload: %w", err)
+	}
+	req.Values["Content-Type"] = contentType
+	return Upload{URL: req.URL, Fields: req.Values}, nil
+}
+
+// Link returns a short-lived link to the image, after checking its bytes. A
+// file that isn't an image is deleted, and is ErrNotFound.
+func (s *Store) Link(ctx context.Context, folder, id string) (string, error) {
+	key := folder + "/" + id
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key, Range: aws.String("bytes=0-511")})
+	if err != nil {
+		return "", s.wrap("read", err)
+	}
+	head, err := io.ReadAll(io.LimitReader(out.Body, 512))
+	out.Body.Close()
+	if err != nil {
+		return "", fmt.Errorf("images: read: %w", err)
+	}
+	found := http.DetectContentType(head)
+	if !slices.Contains(Types, found) {
+		if err := s.delete(ctx, key); err != nil {
+			return "", err
+		}
+		return "", ErrNotFound
+	}
+	req, err := s3.NewPresignClient(s.client).PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket:                     &s.bucket,
+		Key:                        &key,
+		ResponseContentType:        &found,
+		ResponseContentDisposition: aws.String("inline"),
+		ResponseCacheControl:       aws.String("private, no-store"),
+	}, s3.WithPresignExpires(linkTTL))
+	if err != nil {
+		return "", fmt.Errorf("images: presign link: %w", err)
+	}
+	return req.URL, nil
+}
+
+// CopyToClosed starts the 90-day clock. The original stays until DeleteOpen,
+// which runs only after the record points at the copy: a failure between the
+// two leaves a spare, never a lost image.
+func (s *Store) CopyToClosed(ctx context.Context, id string) error {
+	_, err := s.client.CopyObject(ctx, &s3.CopyObjectInput{
+		Bucket:     &s.bucket,
+		CopySource: aws.String(s.bucket + "/" + Open + "/" + id),
+		Key:        aws.String(Closed + "/" + id),
+	})
+	if err != nil {
+		return s.wrap("copy", err)
+	}
+	return nil
+}
+
+func (s *Store) DeleteOpen(ctx context.Context, id string) error {
+	return s.delete(ctx, Open+"/"+id)
+}
+
+// DeleteAll removes the image from both folders.
+func (s *Store) DeleteAll(ctx context.Context, id string) error {
+	return errors.Join(s.delete(ctx, Open+"/"+id), s.delete(ctx, Closed+"/"+id))
+}
+
+func (s *Store) delete(ctx context.Context, key string) error {
+	if _, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &key}); err != nil {
+		return fmt.Errorf("images: delete %s: %w", key, err)
+	}
+	return nil
+}
+
+func (s *Store) wrap(op string, err error) error {
+	var missing *types.NoSuchKey
+	var api smithy.APIError
+	if errors.As(err, &missing) || errors.As(err, &api) && api.ErrorCode() == "NoSuchKey" {
+		return ErrNotFound
+	}
+	return fmt.Errorf("images: %s: %w", op, err)
+}

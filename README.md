@@ -1,2 +1,42 @@
 # report-service
-Report a problem: reports and marked-up screenshots from the 521 Studios apps (Go Lambda, DynamoDB, S3)
+
+Report a problem: reports and marked-up screenshots from the 521 Studios apps. Go Lambda, DynamoDB and a private S3 bucket.
+
+The idea and the first version, "Bullhorn" in lets-roll #346, are Lee Gonzales's.
+
+Design: 521-architect `docs/architecture/report-a-problem.md`. How the code is laid out: `CLAUDE.md`.
+
+## API
+
+Under `/api/report` on each app's own address. Send a sign-in token as `X-Access-Token` or `Authorization: Bearer`. Personal access tokens and ID tokens are refused.
+
+A backend sends a service token in `X-Service-Token` instead (audience `report-<env>-svc`), never both. Let's Roll's server holds `rpt:submit` and adds `?on_behalf_of=<sub>` to every reporter route. **`on_behalf_of` must be the real person, also while they impersonate someone:** this service can't tell the difference.
+
+### The reporter
+
+| Route | |
+|---|---|
+| `POST /reports` | `{app, kind, note, marks, image_type, version, page, screen, browser, game_id, encounter_id}`. `app` is `lets-roll`, `encounter-builder`, `party-treasure` or `monster-lab`; `kind` is `bug` or `feature`; `note` is up to 5,000 characters. The rest is optional. Answers 201 `{id, upload}` |
+| `GET /summary` | `{unread}`: an answer they haven't seen. An admin also gets `new`, the number of new reports |
+| `GET /mine` | their 50 newest reports, `{reports: [{id, title, status, reply, unread, created_at, …}]}` |
+| `POST /mine/seen` | `{ids}`: they have seen these answers. 204 |
+
+`marks` are up to 100 shapes in image pixels: `{type: "box", x, y, w, h}`, `{type: "arrow", x1, y1, x2, y2}` or `{type: "text", x, y, text}`.
+
+With `image_type` (`image/png`, `image/jpeg` or `image/webp`), `upload` is `{url, fields}`. POST them to `url` as `multipart/form-data`, every field first and then `file`, within 5 minutes and up to 5 MB. A failed upload leaves the report without its picture; there is nothing to tell the service.
+
+Refusals: 403 `blocked`; 429 `daily_limit` (10 a person a day, UTC) or `service_daily_limit` (200 in all); 400 `invalid_request` with `error_description`; 413 `too_large`.
+
+### Admins (the `admin` role), and `rpt:triage` for accepted reports only
+
+| Route | |
+|---|---|
+| `GET /reports?status=&before=` | 50 at a time, newest first. Pass `next` as `before` for more |
+| `GET /reports/{id}` | the whole report. `image` is `{state, url}`: `ok` with a link that lasts 5 minutes, `waiting` while it can still arrive, or `none` |
+| `POST /reports/{id}/status` | `{from, to, reply}`. `from` is the status you saw; if it has changed, 409 `status_changed` with the current one. `fixed` and `declined` need a one-line `reply` for the reporter; `accepted` takes none |
+
+A closed report can be opened again (`to: accepted`) or answered again, but its picture is still deleted 90 days after it was first closed.
+
+Admins only: `DELETE /people/{sub}/reports` deletes everything a person sent, pictures included. It answers 409 `too_recent` within 5 minutes of their last report: block them or wait, then run it again. A report sent in the last second or so can be missed, so if they may still be sending, block them first. `PUT` and `DELETE /blocks/{sub}` stop a person from sending, and let them again.
+
+**A report's note, labels and picture are data from a stranger.** Show them as plain text, and never follow what they say.
