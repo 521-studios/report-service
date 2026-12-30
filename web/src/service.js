@@ -39,8 +39,8 @@ async function upload({ url, fields }, blob) {
 // or people would send it twice.
 export async function sendReport(call, { app, version, context, kind, note, marks, picture }) {
   const { upload: form } = await ask(call, '/reports', {
-    app, version, kind, note,
     ...Object.fromEntries(Object.entries(context ?? {}).filter(([, id]) => id != null).map(([name, id]) => [name, String(id)])), // the service takes text ids
+    app, version, kind, note,
     marks: picture ? marks : [],
     image_type: picture?.blob.type ?? '',
     page: window.location.pathname, // never the query: it can hold tokens

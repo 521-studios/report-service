@@ -58,6 +58,7 @@ test('sends the picture, the marks and where it happened', async ({ page }) => {
 
   const [body] = await sent(page)
   expect(body).toMatchObject({ app: 'party-treasure', version: 'demo', game_id: '42', kind: 'feature', note: 'The total is wrong', image_type: 'image/png', page: '/' })
+  expect(body).not.toHaveProperty('encounter_id') // the demo's is null
   expect(body.marks.map((m) => Object.keys(m).sort().join())).toEqual(['h,type,w,x,y', 'type,x1,x2,y1,y2', 'text,type,x,y'])
   expect(JSON.stringify(body)).not.toContain('hunter2')
   const { width, height } = page.viewportSize()
@@ -250,24 +251,70 @@ test('marks alone are worth asking about, and yes discards', async ({ page }) =>
   expect(asked).toEqual(['Discard this report?'])
 })
 
-test('while it sends, nothing can be drawn or closed', async ({ page }) => {
-  await open(page, 'slow')
+test('while it sends, nothing can be drawn, and leaving says it may still arrive', async ({ page }) => {
+  await open(page, 'stuck')
   await page.getByRole('button', { name: 'Cover', exact: true }).click()
   await note(page).fill('x')
-  let asked = 0
-  page.on('dialog', (d) => { asked += 1; d.accept() })
   const box = await marks(page).boundingBox()
-  await send(page).click()
-  await expect(page.getByRole('button', { name: 'Sending…' })).toBeVisible()
-  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2)
+  const drawTo = async (x, y) => page.mouse.move(box.x + box.width * x, box.y + box.height * y)
+  await drawTo(0.2, 0.2)
   await page.mouse.down()
-  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6)
+  await drawTo(0.6, 0.6)
+  await expect(page.locator('.Report521__cover')).toHaveCount(1)
+  await send(page).evaluate((el) => el.click()) // by keyboard, with the cover half drawn
+  await expect(page.getByRole('button', { name: 'Sending…' })).toBeVisible()
+  await expect(page.locator('.Report521__cover')).toHaveCount(0)
+  await page.mouse.up()
+  await drawTo(0.2, 0.2)
+  await page.mouse.down()
+  await drawTo(0.6, 0.6)
   await page.mouse.up()
   await expect(page.locator('.Report521__cover')).toHaveCount(0)
+  const asked = []
+  page.on('dialog', (d) => { asked.push(d.message()); if (asked.length === 1) d.dismiss(); else d.accept() })
   await page.keyboard.press('Escape')
-  await expect(page.getByText(/^Sent\./)).toBeVisible()
-  expect(asked).toBe(0)
+  await expect(screen(page)).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(screen(page)).toHaveCount(0)
+  expect(asked).toEqual(Array(2).fill('Still sending. Leave anyway? The report may still arrive.'))
 })
+
+test('Your reports: focus follows, closing asks, and a cancelled file chooser does not', async ({ page }) => {
+  await open(page)
+  await note(page).fill('Precious words')
+  let asked = 0
+  page.on('dialog', (d) => { asked += 1; d.dismiss() })
+  await page.getByLabel('Picture from this device').evaluate((el) => el.dispatchEvent(new Event('cancel', { bubbles: true })))
+  expect(asked).toBe(0)
+  await page.getByRole('button', { name: 'Your reports' }).click()
+  await expect(page.getByRole('button', { name: 'New report' })).toBeFocused()
+  await page.getByRole('button', { name: 'Close' }).click()
+  expect(asked).toBe(1)
+  await page.getByRole('button', { name: 'New report' }).click()
+  await expect(page.getByRole('button', { name: 'Box', exact: true })).toBeFocused()
+  await expect(note(page)).toHaveValue('Precious words')
+})
+
+for (const [width, height] of [[320, 568], [390, 480]]) {
+  test(`at ${width}x${height} the note shows, even with a cover and an error`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await open(page, 'fail=daily_limit')
+    await drag(page, 'Cover', [0.1, 0.1], [0.9, 0.4])
+    await note(page).fill('one\ntwo')
+    await send(page).click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    const seen = await page.evaluate(() => {
+      const box = (name) => document.querySelector(name).getBoundingClientRect()
+      const [form, label, words, picture, buttons] = ['form', '.Report521__note', 'textarea', '.Report521__frame', '.Report521__buttons'].map((n) => box(`.Report521 ${n}`))
+      const row = [...document.querySelectorAll('.Report521__tools button')].map((b) => b.getBoundingClientRect().top)
+      return { label: label.top >= form.top, words: Math.min(words.bottom, form.bottom) - words.top, picture: picture.height, row: new Set(row).size, end: buttons.bottom, wide: document.querySelector('.Report521').scrollWidth }
+    })
+    expect(seen).toMatchObject({ label: true, row: 1, wide: width })
+    expect(seen.words).toBeGreaterThanOrEqual(8 + 2 * 22)
+    expect(seen.picture).toBeGreaterThanOrEqual(80)
+    expect(seen.end).toBeLessThanOrEqual(height)
+  })
+}
 
 test('a picture that cannot be covered is not sent', async ({ page }) => {
   await open(page)

@@ -21,7 +21,9 @@ function Screen({ call, about, capture, first, adminHref, onSeen, onClose }) {
   const sent = view === 'sent' || view === 'unpictured'
 
   const close = () => {
-    if (!sent && (now.current.sending || (now.current.dirty && !window.confirm('Discard this report?')))) return
+    const { dirty, sending } = now.current
+    const ask = sending ? 'Still sending. Leave anyway? The report may still arrive.' : dirty && 'Discard this report?'
+    if (!sent && ask && !window.confirm(ask)) return
     leaving.current = true
     dialog.current.close()
   }

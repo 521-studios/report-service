@@ -28,7 +28,7 @@ export default function YourReports({ call, onNew, onClose, onSeen }) {
     <div className='Report521__reports'>
       <div className='Report521__top'>
         <h2>Your reports</h2>
-        <button type='button' className='Report521__main' onClick={onNew}>New report</button>
+        <button type='button' className='Report521__main' autoFocus onClick={onNew}>New report</button>
         <button type='button' onClick={onClose}>Close</button>
       </div>
       {error && <p className='Report521__error' role='alert'>{error}</p>}

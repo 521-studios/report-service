@@ -1,6 +1,6 @@
 // A pretend app with a pretend service, for trying the button and for the tests.
 // ?admin, ?vouched (the app says so, as Let's Roll does), ?unread, ?fail=<error>,
-// ?lose=<n> (n uploads fail), ?nocapture, ?slow, ?broken (HTML for answers), ?plain (no page colour).
+// ?lose=<n> (n uploads fail), ?nocapture, ?stuck (a send never ends), ?broken (HTML for answers), ?plain (no page colour).
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ReportButton } from '../src/index.jsx'
@@ -24,7 +24,7 @@ async function call(path, init) {
   if (path === '/summary') return answer({ unread, ...(ask.has('admin') && { new: 3 }) })
   if (path === '/mine') return answer({ reports: reports.map((r) => ({ ...r, unread: r.unread && unread })) })
   if (path === '/mine/seen') { unread = false; return answer(null, 204) }
-  await new Promise((done) => setTimeout(done, ask.has('slow') ? 1500 : 300))
+  await new Promise((done) => ask.has('stuck') || setTimeout(done, 300))
   if (ask.has('fail')) return answer({ error: ask.get('fail') }, 429)
   return answer({ id: 'd', upload: body.image_type ? { url: '/upload', fields: { key: 'open/d', 'Content-Type': body.image_type } } : null }, 201)
 }
@@ -46,7 +46,7 @@ createRoot(document.getElementById('app')).render(
     <header className='band'>
       <h1>Pretend App&nbsp;<small>(Demo)</small></h1>
       <span>
-        <ReportButton app='party-treasure' version='demo' call={call} context={{ game_id: 42 }} adminHref='#admin' admin={ask.has('vouched')} />
+        <ReportButton app='party-treasure' version='demo' call={call} context={{ game_id: 42, encounter_id: null }} adminHref='#admin' admin={ask.has('vouched')} />
         <span id='email' data-report-hide>dm@example.com</span>
         <b className='avatar'>D</b>
       </span>

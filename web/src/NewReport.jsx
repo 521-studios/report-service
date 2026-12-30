@@ -19,6 +19,7 @@ const PictureIcon = () => (
 export default function NewReport({ call, about, capture, hidden, corner, onState, onSent, onCancel }) {
   const words = useRef(null)
   const file = useRef(null)
+  const root = useRef(null)
   const [picture, setPicture] = useState(capture)
   const [tool, setTool] = useState('box')
   const [marks, setMarks] = useState([])
@@ -29,6 +30,9 @@ export default function NewReport({ call, about, capture, hidden, corner, onStat
 
   const dirty = marks.length > 0 || note.trim() !== '' || picture !== capture
   useEffect(() => onState({ dirty, sending }), [dirty, sending])
+
+  // Back from "Your reports". Not the note: a phone would open its keyboard over the picture.
+  useEffect(() => { if (!hidden) root.current.querySelector('button:enabled')?.focus() }, [hidden])
 
   const pickPicture = () => {
     if (!marks.length || window.confirm('Use another picture? What you drew on this one will be lost.')) file.current.click()
@@ -78,7 +82,7 @@ export default function NewReport({ call, about, capture, hidden, corner, onStat
   )
 
   return (
-    <div className='Report521__new' hidden={hidden}>
+    <div className='Report521__new' ref={root} hidden={hidden}>
       <div className='Report521__stage'>
         <input ref={file} type='file' hidden accept='image/png,image/jpeg,image/webp' aria-label='Picture from this device' onChange={usePicked} />
         {picture ? (
@@ -123,7 +127,7 @@ export default function NewReport({ call, about, capture, hidden, corner, onStat
         {error && <p className='Report521__error' role='alert'>{error}</p>}
         {picture && <p>521 app admins can see this picture. If you're the GM, cover anything your players shouldn't know.</p>}
         <div className='Report521__buttons'>
-          <button type='button' disabled={sending} onClick={onCancel}>Cancel</button>
+          <button type='button' onClick={onCancel}>Cancel</button>
           {picture && <button type='button' disabled={sending} onClick={() => send(false)}>Send without the picture</button>}
           <button type='button' className='Report521__main' disabled={sending} onClick={() => send(true)}>{sending ? 'Sending…' : 'Send'}</button>
         </div>

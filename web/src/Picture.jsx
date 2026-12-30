@@ -22,7 +22,7 @@ export default function Picture({ picture, tool, marks, addMark, locked }) {
   const [view, setView] = useState(WHOLE)
 
   const point = (e) => toImagePoint(e, surface.current.getBoundingClientRect(), picture)
-  const drawing = drag && markFromDrag(tool, drag.from, drag.to, picture)
+  const drawing = drag && !locked && markFromDrag(tool, drag.from, drag.to, picture)
 
   const between = ({ x: left, y: top }) => {
     const [a, b] = [...fingers.current.values()]
@@ -55,7 +55,7 @@ export default function Picture({ picture, tool, marks, addMark, locked }) {
   }
   const lift = (e) => fingers.current.delete(e.pointerId)
   const up = (e) => {
-    if (lift(e) && drawing && !locked) addMark(drawing)
+    if (lift(e) && drawing) addMark(drawing)
     setDrag(null)
   }
   // zooming stays set until the next first finger, so the click a pinch may end in places no label.
