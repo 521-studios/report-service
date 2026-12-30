@@ -45,18 +45,22 @@ func (fakeIdentity) Service(r *http.Request, scope string) error {
 
 // fakeImages records what is in each folder, and the order of changes.
 type fakeImages struct {
-	have   map[string]bool // "open/<id>"
-	log    []string
-	err    error
-	file   string // what the pictures hold
-	stuck  string // DeleteAll fails for this id
-	copied func() // runs after a copy, before the record changes
+	have    map[string]bool // "open/<id>"
+	log     []string
+	err     error
+	file    string // what the pictures hold
+	stuck   string // DeleteAll fails for this id
+	copied  func() // runs after a copy, before the record changes
+	looking func() // runs as Link starts
 }
 
 func (f *fakeImages) PresignUpload(_ context.Context, id, typ string) (images.Upload, error) {
 	return images.Upload{URL: "https://s3/", Fields: map[string]string{"key": "open/" + id, "Content-Type": typ}}, f.err
 }
 func (f *fakeImages) Link(_ context.Context, folder, id string) (images.Link, error) {
+	if f.looking != nil {
+		f.looking()
+	}
 	if f.err != nil {
 		return images.Link{}, f.err
 	}
@@ -229,9 +233,35 @@ func TestCreateAndRead(t *testing.T) {
 	if got := g.do(boss, "GET", "reports/"+plain["id"].(string), "", 200); got["image"].(map[string]any)["state"] != "none" || got["marks"] == nil {
 		t.Errorf("plain: %v", got)
 	}
+	unopened := g.do("7", "POST", "reports", body(""), 201)["id"].(string)
+	accept(unopened, 200) // no picture to look at first
 	// The 500 above stored nothing.
-	if list := g.do("7", "GET", "mine", "", 200)["reports"].([]any); len(list) != 3 {
+	if list := g.do("7", "GET", "mine", "", 200)["reports"].([]any); len(list) != 4 {
 		t.Errorf("mine: %d", len(list))
+	}
+}
+
+// Another admin closes a report while its first opening looks in open/: the
+// picture is in closed/, so "none" must not be recorded.
+func TestClosedWhileOpening(t *testing.T) {
+	g := newRig(t)
+	id := g.send("7")
+	g.now = g.now.Add(images.Settled)
+	g.images.looking = func() {
+		g.images.looking = nil
+		g.do(boss, "POST", "reports/"+id+"/status", move("new", "declined", "no"), 200)
+	}
+	for _, want := range []string{"waiting", "ok"} {
+		if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["state"] != want {
+			t.Errorf("image: %v, want %s", im, want)
+		}
+	}
+	// A picture that was seen and is gone isn't waited for.
+	id = g.send("7")
+	g.do(boss, "GET", "reports/"+id, "", 200)
+	delete(g.images.have, "open/"+id)
+	if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["state"] != "none" {
+		t.Errorf("gone: %v", im)
 	}
 }
 
@@ -526,8 +556,8 @@ func TestDeletePerson(t *testing.T) {
 	events.SetOutput(&logged)
 	defer events.SetOutput(os.Stdout)
 	id, other := g.send("7"), g.send("8")
-	g.now = g.now.Add(images.Settled - time.Second)
-	if out := g.do(boss, "DELETE", "people/7/reports", "", 409); out["error"] != "too_recent" || out["retry_at"] != "2027-01-05T12:06:00Z" {
+	g.now = g.now.Add(images.DeleteWait - time.Second)
+	if out := g.do(boss, "DELETE", "people/7/reports", "", 409); out["error"] != "too_recent" || out["retry_at"] != "2027-01-05T13:00:00Z" {
 		t.Errorf("while its picture can arrive: %v", out)
 	}
 	if logged.Len() != 0 {
@@ -536,7 +566,7 @@ func TestDeletePerson(t *testing.T) {
 	g.now = g.now.Add(time.Second)
 	g.images.err = errors.New("S3 is down")
 	g.do(boss, "DELETE", "people/7/reports", "", 500)
-	if want := `{"at":"2027-01-05T12:06:00Z","event":"REPORTS_DELETED","sub":"7"}` + "\n"; logged.String() != want {
+	if want := `{"at":"2027-01-05T13:00:00Z","event":"REPORTS_DELETED","sub":"7"}` + "\n"; logged.String() != want {
 		t.Errorf("logged %s before the first delete, want %s", logged.String(), want)
 	}
 	g.images.err = nil
@@ -555,7 +585,7 @@ func TestDeletePerson(t *testing.T) {
 	g.images.stuck = g.send("9")
 	g.now = g.now.Add(time.Minute)
 	g.send("9")
-	g.now = g.now.Add(images.Settled)
+	g.now = g.now.Add(images.DeleteWait)
 	g.do(boss, "DELETE", "people/9/reports", "", 500)
 	if strings.Count(logged.String(), `"sub":"9"`) != 1 {
 		t.Errorf("a half-done deletion logged %q", logged.String())

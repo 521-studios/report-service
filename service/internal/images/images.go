@@ -42,7 +42,11 @@ const (
 	// form when an upload starts, so one can finish after the form has expired
 	// (seen 100 s later, and stamped with its start). This allows it a minute.
 	Settled = UploadTTL + time.Minute
-	linkTTL = 5 * time.Minute
+	// DeleteWait is how long after someone's last report their pictures can be
+	// deleted for good. One that landed later would have no record to find it by.
+	// We know of no limit on how long one upload takes; an hour is a guess.
+	DeleteWait = time.Hour
+	linkTTL    = 5 * time.Minute
 
 	// Open and Closed are the folders; the lifecycle rules are keyed on them.
 	Open   = "open"

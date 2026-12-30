@@ -32,14 +32,14 @@ Refusals: 403 `blocked`; 429 `daily_limit` (10 a person a day, UTC) or `service_
 | Route | |
 |---|---|
 | `GET /reports?status=&before=` | 50 at a time, newest first. Pass `next` as `before` for more |
-| `GET /reports/{id}` | the whole report. `image` is `{state, url, sha256, deleted_on}`: `ok` with a link that lasts 5 minutes, the file's hash and the day the picture is deleted; `waiting` while one may still arrive (the first 6 minutes); or `none`. The first picture anyone is shown is the only one ever shown: a file that replaces it, or arrives later, is `none` |
+| `GET /reports/{id}` | the whole report. `image` is `{state, url, sha256, deleted_on}`: `ok` with a link that lasts 5 minutes, the file's SHA-256 (check it: a file at the link with another isn't the picture) and the day the picture is deleted; `waiting` while one may still arrive (the first 6 minutes); or `none`. The first picture anyone is shown is the only one ever shown: a file that replaces it, or arrives later, is `none` |
 | `POST /reports/{id}/status` | `{from, to, reply}`. `from` is the status you saw; if it has changed, 409 `status_changed` with the current one. `fixed` and `declined` need a one-line `reply` for the reporter; `accepted` takes none, and answers 409 `picture_unseen` until an admin has opened the report since its picture came, or since the wait for it ended |
 
 Read the picture as well as the words before accepting. On the admin page, a grey and white checkerboard showing through a picture means someone made that file by hand, because the button only sends solid pictures. It may hide text: decline it.
 
 A closed report can be opened again (`to: accepted`) or answered again, but its picture is still deleted 90 days after it was first closed.
 
-Admins only: `DELETE /people/{sub}/reports` deletes everything a person sent, pictures included. It answers 409 `too_recent` within 6 minutes of their last report, with `retry_at`: run it again then. A report sent in the last second or so can be missed, so if they may still be sending, block them first. `PUT` and `DELETE /blocks/{sub}` stop a person from sending, and let them again.
+Admins only: `DELETE /people/{sub}/reports` deletes everything a person sent, pictures included. It answers 409 `too_recent` within an hour of their last report, because a picture that arrived after the deletion would never be found, with `retry_at`: run it again then. A report sent in the last second or so can be missed, so if they may still be sending, block them first. `PUT` and `DELETE /blocks/{sub}` stop a person from sending, and let them again.
 
 Tell people their reports are "deleted, and gone from backups within 35 days".
 

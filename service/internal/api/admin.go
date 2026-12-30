@@ -65,8 +65,7 @@ func (s *server) load(w http.ResponseWriter, r *http.Request, acceptedOnly bool)
 type image struct {
 	State string `json:"state"` // ok, waiting (it may still arrive) or none
 	URL   string `json:"url,omitempty"`
-	// SHA256 is of the picture the admins see. The link could, for a moment, hold
-	// another file, so whoever downloads it should check.
+	// SHA256 is the picture's. A file at the link with another is not it.
 	SHA256 string `json:"sha256,omitempty"`
 	// DeletedOn is the day the picture goes, also if the report is reopened.
 	DeletedOn string `json:"deleted_on,omitempty"`
@@ -95,8 +94,8 @@ func (s *server) get(w http.ResponseWriter, r *http.Request, acceptedOnly bool) 
 // picture shows a report's picture and pins it: the first one seen is the only
 // one ever shown. The sender's upload can still finish minutes after an admin
 // has accepted the report, and would otherwise swap what they approved.
-// ponytail: an upload that ends between our read and the admin's browser opening
-// the link shows them another file. Serve the bytes ourselves if that matters.
+// The link can still hold another file for a moment, so whoever opens it checks
+// SHA256: the admin page before it shows the picture, and bin/triage.
 func (s *server) picture(ctx context.Context, rep store.Report) (image, error) {
 	none := image{State: "none"}
 	if rep.Image == "" || rep.Picture == store.NoPicture {
@@ -105,7 +104,7 @@ func (s *server) picture(ctx context.Context, rep store.Report) (image, error) {
 	link, err := s.images.Link(ctx, rep.Image, rep.ID)
 	found := link.SHA256
 	switch {
-	case errors.Is(err, images.ErrNotFound) && s.now().Before(rep.CreatedAt.Add(images.Settled)):
+	case errors.Is(err, images.ErrNotFound) && rep.Picture == "" && s.now().Before(rep.CreatedAt.Add(images.Settled)):
 		return image{State: "waiting"}, nil
 	case errors.Is(err, images.ErrNotFound):
 		found = store.NoPicture
@@ -114,7 +113,11 @@ func (s *server) picture(ctx context.Context, rep store.Report) (image, error) {
 	}
 	pinned := rep.Picture
 	if pinned == "" {
-		if pinned, err = s.store.Pin(ctx, rep.ID, found); err != nil {
+		pinned, err = s.store.Pin(ctx, rep.ID, rep.Image, found)
+		if errors.Is(err, store.ErrMoved) { // closed since we read it: ask again
+			return image{State: "waiting"}, nil
+		}
+		if err != nil {
 			return image{}, err
 		}
 	}
@@ -203,7 +206,7 @@ func conflict(w http.ResponseWriter, now store.Status) {
 	writeJSON(w, http.StatusConflict, map[string]any{"error": "status_changed", "status": now})
 }
 
-var errTooRecent = errors.New("a report's upload form still works")
+var errTooRecent = errors.New("a report's picture may still arrive")
 
 // deletePerson is for someone who asks. It refuses while their newest report's
 // picture can still arrive, because a picture arriving after the delete would
@@ -219,7 +222,7 @@ func (s *server) deletePerson(w http.ResponseWriter, r *http.Request) {
 		events.Print(string(line))
 	})
 	n, err := s.store.DeletePerson(r.Context(), sub, func(rep store.Summary) error {
-		if at := rep.CreatedAt.Add(images.Settled); s.now().Before(at) {
+		if at := rep.CreatedAt.Add(images.DeleteWait); s.now().Before(at) {
 			retryAt = at
 			return errTooRecent
 		}

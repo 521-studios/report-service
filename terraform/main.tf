@@ -95,11 +95,12 @@ resource "aws_s3_bucket_public_access_block" "images" {
   restrict_public_buckets = true
 }
 
-# The browser uploads straight here with a presigned POST.
+# The browser uploads straight here with a presigned POST. The admin page reads
+# a picture (its link is signed too) to check its hash before showing it.
 resource "aws_s3_bucket_cors_configuration" "images" {
   bucket = aws_s3_bucket.images.id
   cors_rule {
-    allowed_methods = ["POST"]
+    allowed_methods = ["GET", "POST"]
     allowed_origins = var.app_origins
     allowed_headers = ["*"]
     max_age_seconds = 3000

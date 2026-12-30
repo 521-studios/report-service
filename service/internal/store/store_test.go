@@ -268,16 +268,21 @@ func TestMoveAndSeen(t *testing.T) {
 
 func TestPin(t *testing.T) {
 	s := newStore(t)
-	r := create(t, s, report("7", time.Now()))
+	r := report("7", time.Now())
+	r.Image = "open"
+	create(t, s, r)
+	if _, err := s.Pin(t.Context(), r.ID, "closed", NoPicture); !errors.Is(err, ErrMoved) {
+		t.Errorf("another folder: %v", err)
+	}
 	for _, picture := range []string{"first", "second", NoPicture} {
-		if got, err := s.Pin(t.Context(), r.ID, picture); err != nil || got != "first" {
+		if got, err := s.Pin(t.Context(), r.ID, "open", picture); err != nil || got != "first" {
 			t.Errorf("pin %s: %q %v", picture, got, err)
 		}
 	}
 	if got, err := s.Get(t.Context(), r.ID); err != nil || got.Picture != "first" || got.Note != r.Note {
 		t.Errorf("after: %+v %v", got, err)
 	}
-	if _, err := s.Pin(t.Context(), "nope", "x"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Pin(t.Context(), "nope", "open", "x"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("no such report: %v", err)
 	}
 	if _, err := s.Get(t.Context(), "nope"); !errors.Is(err, ErrNotFound) {

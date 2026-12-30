@@ -90,6 +90,7 @@ const NoPicture = "none"
 
 var (
 	ErrNotFound     = errors.New("store: no such report")
+	ErrMoved        = errors.New("store: the report's image is in another folder now")
 	ErrBlocked      = errors.New("store: this person may not send reports")
 	ErrPersonLimit  = errors.New("store: this person's reports for today are used up")
 	ErrDayLimit     = errors.New("store: everyone's reports for today are used up")
@@ -318,19 +319,23 @@ func (s *Store) Move(ctx context.Context, id string, from, to Status, reply, ima
 }
 
 // Pin records which picture a report has, once: it returns the one recorded
-// first, whoever asks later.
-func (s *Store) Pin(ctx context.Context, id, picture string) (string, error) {
+// first, whoever asks later. It is ErrMoved if the image has left folder, where
+// the caller looked for it.
+func (s *Store) Pin(ctx context.Context, id, folder, picture string) (string, error) {
 	out, err := s.DB.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: &s.Table, Key: key("REPORT#" + id),
-		UpdateExpression:          aws.String("SET picture = if_not_exists(picture, :picture)"),
-		ConditionExpression:       aws.String("attribute_exists(pk)"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{":picture": str(picture)},
-		ReturnValues:              types.ReturnValueUpdatedNew,
+		UpdateExpression:                    aws.String("SET picture = if_not_exists(picture, :picture)"),
+		ConditionExpression:                 aws.String("image = :folder"),
+		ExpressionAttributeValues:           map[string]types.AttributeValue{":picture": str(picture), ":folder": str(folder)},
+		ReturnValues:                        types.ReturnValueUpdatedNew,
+		ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,
 	})
-	var gone *types.ConditionalCheckFailedException
+	var failed *types.ConditionalCheckFailedException
 	switch {
-	case errors.As(err, &gone):
+	case errors.As(err, &failed) && failed.Item == nil:
 		return "", ErrNotFound
+	case errors.As(err, &failed):
+		return "", ErrMoved
 	case err != nil:
 		return "", fmt.Errorf("store: pin: %w", err)
 	}
