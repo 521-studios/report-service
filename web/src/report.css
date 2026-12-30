@@ -1,0 +1,208 @@
+.Report521__button {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #1b1b1b;
+  cursor: pointer;
+}
+.Report521__button:hover { background: #0000000f; }
+.Report521__button:focus-visible { outline: 3px solid #1b1b1b; outline-offset: 2px; }
+.Report521__button[aria-busy=true] { opacity: 0.5; cursor: progress; }
+.Report521__count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: #1b1b1b;
+  color: #fff;
+  font: 700 12px/18px sans-serif;
+  text-align: center;
+}
+.Report521__dot {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #b3123a;
+}
+
+.Report521 {
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #1b1b1b;
+  color: #ececec;
+  color-scheme: dark;
+  font-size: 16px;
+  line-height: 1.4;
+  text-align: left;
+  overscroll-behavior: contain;
+}
+.Report521 *, .Report521 *::before { box-sizing: border-box; }
+.Report521 [hidden] { display: none; }
+.Report521 :is(p, h2, ul, fieldset, legend) { margin: 0; padding: 0; border: 0; color: inherit; }
+.Report521 button {
+  min-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid #767676;
+  border-radius: 6px;
+  background: #333;
+  color: #ececec;
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  cursor: pointer;
+}
+.Report521 button:disabled { opacity: 0.45; cursor: default; }
+.Report521 :is(button, textarea, a, input):focus-visible { outline: 3px solid #F79639; outline-offset: 2px; }
+.Report521 :is(button[aria-pressed=true], .Report521__main) {
+  border-color: #F79639;
+  background: #F79639;
+  color: #1b1b1b;
+  font-weight: 700;
+}
+.Report521 .Report521__main:focus-visible { outline-color: #fff; }
+
+.Report521__new {
+  display: grid;
+  grid-template: 'stage form' minmax(0, 1fr) 'stage send' auto / minmax(0, 1fr) 380px;
+  gap: 16px;
+  height: 100%;
+  padding: 16px;
+}
+.Report521__stage { grid-area: stage; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
+.Report521__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.Report521__tools p { flex-basis: 100%; font-size: 14px; }
+.Report521 .Report521__own { margin-left: auto; }
+.Report521 :is(.Report521__own, .Report521__none button) { display: inline-flex; align-items: center; gap: 8px; }
+
+/* The picture is as large as fits the frame, whichever side runs out first. */
+.Report521__frame { flex: 1 1 0; min-height: 0; container-type: size; display: grid; place-items: center; overflow: hidden; }
+.Report521__picture { position: relative; width: min(100cqw, 100cqh * var(--shape)); transform-origin: 0 0; }
+.Report521__picture img { display: block; width: 100%; height: 100%; max-width: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.Report521__marks { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.Report521__marks[data-tool=text] { cursor: text; }
+.Report521__marks g { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.Report521__marks .Report521__cover { fill: #000; stroke: none; }
+.Report521__edge { stroke: #1b1b1b; }
+.Report521__line { stroke: #ff3b6b; }
+.Report521__marks text { font-family: sans-serif; font-weight: 700; dominant-baseline: middle; }
+.Report521__marks .Report521__line text { fill: #ff3b6b; stroke: none; }
+.Report521 .Report521__label {
+  position: absolute;
+  transform: scale(var(--unzoom)) translateY(-50%);
+  transform-origin: 0 0;
+  width: 180px;
+  max-width: 60%;
+  margin: 0;
+  padding: 6px 8px;
+  border: 2px solid #ff3b6b;
+  border-radius: 4px;
+  background: #1b1b1b;
+  color: #fff;
+  font: inherit;
+}
+.Report521__none { margin: auto; max-width: 40ch; text-align: center; }
+.Report521__none button { margin-top: 16px; }
+
+.Report521__form { grid-area: form; display: flex; flex-direction: column; gap: 16px; min-width: 0; margin: -6px; padding: 6px; overflow-y: auto; } /* room for a focus ring */
+.Report521 .Report521__note { display: flex; flex-direction: column; gap: 6px; margin: 0; font-weight: 700; color: inherit; }
+.Report521__note textarea {
+  width: 100%;
+  min-height: 84px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid #767676;
+  border-radius: 6px;
+  background: #111;
+  color: #ececec;
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+.Report521__form legend { font-weight: 700; }
+.Report521__form fieldset label { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; color: inherit; font-weight: 400; }
+.Report521__form input[type=radio] { width: 20px; height: 20px; margin: 0; accent-color: #F79639; }
+.Report521__corner { display: flex; flex-wrap: wrap; gap: 0 20px; order: -1; font-size: 14px; }
+.Report521 :is(.Report521__corner button, .Report521__corner a) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #ffb46b;
+  text-decoration: underline;
+}
+.Report521__send { grid-area: send; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
+.Report521__buttons { display: flex; gap: 8px; }
+.Report521__buttons button { padding: 0 11px; }
+.Report521__buttons :last-child { margin-left: auto; }
+.Report521 .Report521__error { padding: 8px 12px; border-radius: 6px; background: #5a1626; color: #fff; }
+
+.Report521__reports { max-width: 1100px; margin: 0 auto; padding: 16px; }
+.Report521__top { display: flex; align-items: center; gap: 8px; }
+.Report521__top h2 { flex: 1; font-size: 18px; white-space: nowrap; font-weight: 700; }
+.Report521__reports > p { margin-top: 16px; }
+.Report521__reports ul { list-style: none; margin-top: 16px; }
+.Report521__reports li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 90px;
+  gap: 2px 16px;
+  margin: 0;
+  padding: 12px;
+  border-top: 1px solid #444;
+  overflow-wrap: anywhere;
+}
+.Report521__reports li[data-unread] { box-shadow: inset 4px 0 #F79639; }
+.Report521__title { font-weight: 700; }
+.Report521__when { color: #b5b5b5; }
+.Report521__status { text-align: right; }
+.Report521__status[data-status=fixed] { color: #7fd89b; }
+.Report521__reply { grid-column: 1 / -1; }
+
+.Report521__sent { display: grid; place-content: center; justify-items: center; gap: 16px; height: 100%; padding: 16px; text-align: center; font-size: 20px; }
+
+/* Phones: about half for the picture, its tools under it, then the form, which
+   scrolls by itself; Cancel and Send stay at the bottom. */
+@media (max-width: 700px) {
+  .Report521__new {
+    grid-template: 'stage' auto 'form' minmax(0, 1fr) 'send' auto / minmax(0, 1fr);
+    gap: 8px;
+    padding: 0;
+  }
+  .Report521__stage { gap: 8px; }
+  .Report521__frame { flex: none; order: -1; height: 44dvh; }
+  .Report521__tools { gap: 4px; padding: 0 8px; }
+  .Report521__tools button { padding: 0 7px; }
+  .Report521 .Report521__own { width: 44px; padding: 0; justify-content: center; }
+  .Report521__own span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .Report521__none { padding: 24px 16px 0; }
+  .Report521__form { gap: 8px; margin: 0; padding: 4px 12px; }
+  .Report521__corner { order: 1; }
+  .Report521__send { gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid #444; background: #262626; }
+  .Report521__reports li { grid-template-columns: minmax(0, 1fr) auto; }
+  .Report521__title { grid-column: 1 / -1; }
+}

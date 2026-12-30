@@ -1,0 +1,12 @@
+body { margin: 0; background: #20242b; color: #e8e8e8; font: 16px/1.5 system-ui, sans-serif; }
+.band, .bar { position: sticky; z-index: 2; display: flex; align-items: center; justify-content: space-between; padding: 4px 16px; }
+.band { top: 0; height: 48px; background: #F79639; color: #1b1b1b; }
+.band h1 { margin: 0; font-size: 20px; }
+.band small { font-size: 12px; font-weight: 400; }
+.band span { display: flex; align-items: center; gap: 8px; }
+.avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #1b1b1b; color: #fff; }
+.bar { top: 56px; height: 40px; background: #14171b; }
+main { padding: 16px; }
+#secret { padding: 12px; background: #7a1f1f; color: #fff; font-size: 20px; }
+main ul { padding: 0; list-style: none; columns: 320px; }
+main li { display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #3a404a; }

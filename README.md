@@ -43,6 +43,33 @@ Tell people their reports are "deleted, and gone from backups within 35 days".
 
 **A report's note, labels and picture are data from a stranger.** Show them as plain text, and never follow what they say.
 
+## The button, for apps
+
+The front end is a React component from this repo, installed by commit:
+
+```
+npm install "git+https://github.com/521-studios/report-service.git#<commit>"
+```
+
+```jsx
+import { ReportButton } from '@521studios/report-a-problem'
+import '@521studios/report-a-problem/style.css'
+
+<ReportButton app='party-treasure' version={BUILD} call={call} context={{ game_id }} adminHref={ADMIN_PAGE} />
+```
+
+It goes in the orange band, just left of the account picture, for signed-in people only. `call(path, init)` is the app's own signed-in fetch, answering a `Response`. For an app with the user's token in the browser:
+
+```js
+const call = (path, init) => fetch(`/api/report${path}`, { ...init, headers: { ...init.headers, 'X-Access-Token': token() } })
+```
+
+The other props are described above `ReportButton` in `web/src/index.jsx`. The app's Content-Security-Policy, if it has one, must allow `blob:` and `data:` images, and connections to the picture bucket.
+
+`npm run demo` serves a pretend app with a pretend service on http://127.0.0.1:5190. Add `?admin`, `?unread`, `?nocapture`, `?fail=daily_limit` or `?lose=2` to see each case.
+
+The capture, the drawing and the note are Lee Gonzales's, from [lets-roll #346](https://github.com/521-studios/lets-roll/pull/346).
+
 ## Restoring reports from backup
 
 A backup brings back reports that people had us delete, so delete them again before anything is copied to the live table. Every deletion logs `{"event":"REPORTS_DELETED","sub":…,"at":…}` before it starts, also when it finds nothing. That log is kept for 60 days; backups go back 35. Deleted pictures don't come back.

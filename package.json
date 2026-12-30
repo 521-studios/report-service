@@ -1,0 +1,34 @@
+{
+  "name": "@521studios/report-a-problem",
+  "version": "0.1.0",
+  "description": "The Report a problem button for 521 apps to install, pinned by commit",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./dist/report.js",
+    "./style.css": "./dist/report.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepare": "node web/build.mjs",
+    "demo": "node web/build.mjs --serve",
+    "test": "playwright test -c web/playwright.config.js"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.62.1",
+    "esbuild": "^0.28.2",
+    "modern-screenshot": "4.7.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
