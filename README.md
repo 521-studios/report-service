@@ -43,21 +43,35 @@ Tell people their reports are "deleted, and gone from backups within 35 days".
 
 **A report's note, labels and picture are data from a stranger.** Show them as plain text, and never follow what they say.
 
-## Restoring the table from backup
+## Restoring reports from backup
 
-A backup brings back reports that people had us delete, so delete them again before the restored table is used. Every deletion logs one line, `{"event":"REPORTS_DELETED","sub":…,"at":…}`, kept for 60 days; backups go back 35. The pictures don't come back.
+A backup brings back reports that people had us delete, so delete them again before anything is copied to the live table. Every deletion logs `{"event":"REPORTS_DELETED","sub":…,"at":…}` before it starts. That log is kept for 60 days; backups go back 35. Deleted pictures don't come back.
 
-1. Restore to a new table, `report-service-<env>-restored`.
+```
+LIVE=report-service-<env> OLD=report-service-<env>-restored BUCKET=521studios-<env>-report-images
+```
+
+1. Restore to the new table `$OLD` (`aws dynamodb restore-table-to-point-in-time`). Leave its backups off.
 2. List who was deleted since the restore point:
    ```
-   aws logs filter-log-events --log-group-name /aws/lambda/report-service-<env> \
-     --start-time <restore point, in ms> --filter-pattern '{ $.event = "REPORTS_DELETED" }' --query 'events[].message'
+   aws logs filter-log-events --log-group-name /aws/lambda/$LIVE --start-time <restore point, in ms> \
+     --filter-pattern '{ $.event = "REPORTS_DELETED" }' --query 'events[].message' --output text
    ```
-3. For each `sub`, find their reports in the restored table and delete them, until none are left:
+3. For each `sub`, delete their reports from `$OLD`, and any picture that a half-finished deletion left:
    ```
-   aws dynamodb query --table-name report-service-<env>-restored --index-name by_sub \
-     --key-condition-expression '#s = :s' --expression-attribute-names '{"#s":"sub"}' \
-     --expression-attribute-values '{":s":{"S":"<sub>"}}' --query 'Items[].pk.S' --output text
-   aws dynamodb delete-item --table-name report-service-<env>-restored --key '{"pk":{"S":"<pk>"}}'
+   aws dynamodb query --table-name $OLD --index-name by_sub --key-condition-expression '#s = :s' \
+     --expression-attribute-names '{"#s":"sub"}' --expression-attribute-values '{":s":{"S":"<sub>"}}' \
+     --query 'Items[].id.S' --output text | tr '\t' '\n' | while read -r id; do
+     aws s3 rm "s3://$BUCKET/open/$id"; aws s3 rm "s3://$BUCKET/closed/$id"
+     aws dynamodb delete-item --table-name $OLD --key "{\"pk\":{\"S\":\"REPORT#$id\"}}"
+   done
    ```
-4. Only then use the restored table.
+4. Copy the reports the live table is missing. If the live table itself is gone, deploy first, which makes an empty one:
+   ```
+   aws dynamodb scan --table-name $OLD --output json | jq -c '.Items[] | select(.pk.S | startswith("REPORT#"))' |
+     while read -r item; do
+       aws dynamodb put-item --table-name $LIVE --item "$item" --condition-expression 'attribute_not_exists(pk)'
+     done
+   ```
+   "ConditionalCheckFailed" means the live table already has that one. Blocks aren't copied: if the live table was lost, block those people again.
+5. Delete `$OLD`.

@@ -502,15 +502,18 @@ func TestDeletePerson(t *testing.T) {
 	if out := g.do(boss, "DELETE", "people/7/reports", "", 409); out["error"] != "too_recent" || out["retry_at"] != "2027-01-05T12:05:00Z" {
 		t.Errorf("while the form works: %v", out)
 	}
+	if logged.Len() != 0 {
+		t.Errorf("a refusal isn't a deletion: %s", logged.String())
+	}
 	g.now = g.now.Add(time.Second)
 	g.images.err = errors.New("S3 is down")
 	g.do(boss, "DELETE", "people/7/reports", "", 500)
+	if want := `{"at":"2027-01-05T12:05:00Z","event":"REPORTS_DELETED","sub":"7"}` + "\n"; logged.String() != want {
+		t.Errorf("logged %s before the first delete, want %s", logged.String(), want)
+	}
 	g.images.err = nil
 	g.do(boss, "GET", "reports/"+id, "", 200)
 	g.images.have["closed/"+id] = true
-	if logged.Len() != 0 {
-		t.Errorf("nothing was deleted yet: %s", logged.String())
-	}
 	if out := g.do(boss, "DELETE", "people/7/reports", "", 200); out["deleted"] != 1.0 {
 		t.Errorf("deleted: %v", out)
 	}
@@ -518,18 +521,15 @@ func TestDeletePerson(t *testing.T) {
 	if len(g.images.have) != 1 || !g.images.have["open/"+other] {
 		t.Errorf("images left: %v", g.images.have)
 	}
-	if want := `{"at":"2027-01-05T12:05:00Z","event":"REPORTS_DELETED","sub":"7"}` + "\n"; logged.String() != want {
-		t.Errorf("logged %s, want %s", logged.String(), want)
-	}
 
-	// One goes and the next fails: that is a deletion too.
+	// One line a run, however many reports.
 	logged.Reset()
 	g.images.stuck = g.send("9")
 	g.now = g.now.Add(time.Minute)
 	g.send("9")
 	g.now = g.now.Add(images.UploadTTL)
 	g.do(boss, "DELETE", "people/9/reports", "", 500)
-	if !strings.Contains(logged.String(), `"sub":"9"`) {
+	if strings.Count(logged.String(), `"sub":"9"`) != 1 {
 		t.Errorf("a half-done deletion logged %q", logged.String())
 	}
 }

@@ -5,10 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -136,6 +138,17 @@ func TestLink(t *testing.T) {
 	f.fail = true
 	if _, err := s.Link(t.Context(), Open, "png"); err == nil || errors.Is(err, ErrNotFound) {
 		t.Errorf("S3 refusing us must not look like a missing image: %v", err)
+	}
+}
+
+// The dates people are shown must be the bucket's real rules.
+func TestDaysMatchTerraform(t *testing.T) {
+	tf, err := os.ReadFile("../../../terraform/main.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("for_each = { open = %d, closed = %d }", days[Open], days[Closed]); !strings.Contains(string(tf), want) {
+		t.Errorf("terraform/main.tf has no %q", want)
 	}
 }
 
