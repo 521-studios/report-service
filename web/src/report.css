@@ -204,6 +204,7 @@ dialog.Report521 {
 .Report521__list ul { list-style: none; }
 .Report521__list li { margin: 0; border-top: 1px solid #444; }
 .Report521 .Report521__list li button { display: grid; gap: 2px; width: 100%; padding: 10px 8px; border: 0; border-radius: 0; background: none; text-align: left; overflow-wrap: anywhere; overflow: clip; }
+.Report521__list .Report521__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .Report521 .Report521__list li button:hover { background: #ffffff0f; }
 .Report521 .Report521__list li button[aria-current] { background: #333; box-shadow: inset 4px 0 #F79639; }
 .Report521__list :is(.Report521__when, .Report521__status) { font-size: 14px; text-align: left; }
@@ -218,6 +219,7 @@ dialog.Report521 {
 .Report521__words { max-width: 70ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 .Report521__decide { display: grid; gap: 8px; justify-items: start; padding: 12px; border: 1px solid #444; border-radius: 6px; background: #262626; }
 .Report521__decide > p { font-size: 14px; }
+.Report521__decide > .Report521__error { scroll-margin: calc(var(--report521-top, 0px) + 16px) 0 16px; }
 .Report521 .Report521__decide label { display: grid; gap: 4px; width: 100%; margin: 0; color: inherit; font-weight: 700; }
 .Report521 .Report521__decide input { width: 100%; min-height: 44px; margin: 0; padding: 0 8px; border: 1px solid #767676; border-radius: 6px; background: #111; color: #ececec; font: inherit; font-weight: 400; }
 .Report521__decide .Report521__buttons :last-child { margin-left: 0; }
@@ -231,6 +233,8 @@ dialog.Report521 {
 .Report521__scroll { overflow: auto; }
 .Report521__scroll .Report521__picture { width: min(100%, var(--wide, 100%), 78dvh * var(--shape, 1)); }
 .Report521__scroll[data-full] .Report521__picture { width: var(--wide); }
+/* Shows through anything see-through. The button only sends solid pictures, so it means someone made this one by hand, and may have hidden something in it. */
+.Report521__scroll img { background: repeating-conic-gradient(#fff 0 25%, #bbb 0 50%) 0 0 / 24px 24px; }
 .Report521__scroll .Report521__marks { cursor: auto; pointer-events: none; }
 .Report521__labels { display: grid; gap: 4px; min-width: 0; font-size: 14px; }
 .Report521__labels ul { display: grid; gap: 4px; list-style: none; }

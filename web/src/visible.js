@@ -8,8 +8,8 @@ const HIDDEN = new RegExp(String.raw`(${KEEP})|[\p{C}\p{Default_Ignorable_Code_P
 
 const code = (c) => `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}]`
 
-// Accents after the third on one letter are written out too: real words don't
-// need them, and a tall stack is cut off at its line.
+// Marks after the sixth on one letter are written out too: a tall stack is cut
+// off at its line. Real words need a few (Burmese has four).
 export const visible = (text) => String(text)
   .replace(HIDDEN, (c, keep) => keep ?? code(c))
-  .replace(/(\p{M}{3})(\p{M}+)/gu, (_, some, rest) => some + [...rest].map(code).join(''))
+  .replace(/(\p{M}{6})(\p{M}+)/gu, (_, some, rest) => some + [...rest].map(code).join(''))

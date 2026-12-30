@@ -59,7 +59,8 @@ test('someone else deciding first is said, and shown', async ({ page }) => {
   await page.goto('/?page&report=r1&race')
   await button(page, 'Accept').click()
   await expect(page.getByRole('alert')).toHaveText("Someone else got here first: it's Declined now. Nothing you did was saved.")
-  await expect(page.getByRole('heading', { name: 'Bug, Declined' })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Bug, Declined' })).toBeVisible()
+  await expect(page.getByRole('alert')).toBeFocused()
   await expect(answer(page)).toHaveValue('Not this time.')
 })
 
@@ -134,8 +135,10 @@ test('what a report hides is written out, and a label off the picture is still l
   await expect(page.locator('.Report521__labels li')).toHaveText('Past the edge[U+200B]')
   await expect(page.getByText('4[U+200B]2')).toBeVisible()
   expect(await note(page).evaluate((el) => getComputedStyle(el).overflowY)).toBe('clip')
-  await expect(page.locator('[data-id=r4] .Report521__title')).toHaveText(`Z\u0301\u0301\u0301${'[U+0301]'.repeat(97)}${'[U+0323]'.repeat(99)}`)
+  await expect(page.locator('[data-id=r4] .Report521__title')).toHaveText(`Z${'\u0301'.repeat(6)}${'[U+0301]'.repeat(94)}${'[U+0323]'.repeat(99)}`)
   expect(await page.locator('[data-id=r4]').evaluate((el) => getComputedStyle(el).overflowY)).toBe('clip')
+  expect((await page.locator('[data-id=r4] .Report521__title').evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))).toBeLessThanOrEqual(3.01)
+  expect(await page.getByRole('img', { name: 'What the person saw' }).evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('conic-gradient')
 })
 
 test('a decision can be made once, and the focus stays on the report', async ({ page }) => {
@@ -154,10 +157,19 @@ test('a decision that fails changes nothing, and trying the picture again clears
   await gate(page, '/status', true)
   await button(page, 'Accept').click()
   await expect(page.getByRole('alert')).toContainText("We couldn't reach the server.")
-  await expect(page.getByRole('heading', { name: 'Bug, New' })).toBeFocused()
+  await expect(page.getByRole('alert')).toBeFocused()
   await button(page, 'Try again').click()
   await expect(page.getByRole('heading', { name: 'Bug, New' })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('a failure is in view, however small the screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/?page&report=r1')
+  await gate(page, '/status', true)
+  await answer(page).fill('x')
+  await button(page, 'Mark fixed').click()
+  await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 })
 })
 
 test('a decision that fails after its report was left is said', async ({ page }) => {

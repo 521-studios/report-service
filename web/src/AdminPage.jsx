@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import Marks from './Marks.jsx'
 import { getReport, getReports, moveReport } from './service.js'
 import { visible } from './visible.js'
@@ -63,6 +64,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const heading = useRef(null)
+  const refusal = useRef(null)
   const answer = useRef(null)
   const here = useRef(true)
   const again = () => setLoads((n) => n + 1)
@@ -101,6 +103,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
     }
     setBusy(true)
     setError(null)
+    let says = null
     try {
       await moveReport(call, id, { from: report.status, to, reply: line })
       if (to !== 'accepted') {
@@ -112,13 +115,13 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
     } catch (failure) {
       console.error('report a problem: could not change a report', failure)
       const now = failure.cause?.error === 'status_changed' && failure.cause.status
-      const says = now ? `Someone else got here first: it's ${STATUS[now]} now. Nothing you did was saved.` : failure.message
-      setError(says)
+      says = now ? `Someone else got here first: it's ${STATUS[now]} now. Nothing you did was saved.` : failure.message
       if (!here.current) onLost(`“${visible(report.title)}” was not changed. ${says}`)
       if (now) onMoved(id, now)
     }
-    setBusy(false)
-    heading.current?.focus() // the button pressed may be gone; this also reads the status out
+    flushSync(() => { setBusy(false); setError(says) })
+    // The button pressed may be gone. This also brings what happened into view, and reads it out.
+    ;(refusal.current ?? heading.current)?.focus()
     again() // the day its picture goes may have moved, and so may someone else's answer
   }
 
@@ -153,7 +156,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
       </div>
       <Picture report={report} busy={busy} onRetry={() => { setError(null); setReport(null); again() }} />
       <div className='Report521__decide'>
-        {error && <p className='Report521__error' role='alert'>{error}</p>}
+        {error && <p ref={refusal} tabIndex={-1} className='Report521__error' role='alert'>{error}</p>}
         {report.status === 'new' && (
           <button type='button' className='Report521__main' disabled={busy || report.image.state === 'waiting'} onClick={() => move('accepted')}>Accept</button>
         )}
