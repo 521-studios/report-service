@@ -1,0 +1,58 @@
+// Talks to report-service through `call`, the app's own signed-in fetch:
+// call(path, init) gets '/reports' and the like, and answers a fetch Response.
+
+const SAYS = {
+  blocked: "You can't send reports.",
+  daily_limit: "You've sent 10 reports today, which is the most we take. Try again tomorrow.",
+  service_daily_limit: "We've had too many reports today. Try again tomorrow.",
+}
+
+async function ask(call, path, body) {
+  const init = body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+  let response
+  try {
+    response = await call(path, init ?? {})
+  } catch (error) {
+    throw new Error("We couldn't reach the server. Check your connection and try again.", { cause: error })
+  }
+  const answer = response.status === 204 ? null : await response.json().catch(() => null)
+  if (!response.ok || (response.status !== 204 && !answer)) {
+    throw new Error(SAYS[answer?.error] ?? 'Something went wrong. Try again in a minute.', { cause: answer ?? response.status })
+  }
+  return answer
+}
+
+export const getSummary = (call) => ask(call, '/summary')
+export const getMine = async (call) => (await ask(call, '/mine')).reports
+export const markSeen = (call, ids) => ask(call, '/mine/seen', { ids })
+
+async function upload({ url, fields }, blob) {
+  const form = new FormData()
+  for (const [name, value] of Object.entries(fields)) form.append(name, value)
+  form.append('file', blob) // S3 ignores fields after the file
+  const response = await fetch(url, { method: 'POST', body: form })
+  if (!response.ok) throw new Error(`The picture was refused: ${response.status}`)
+}
+
+// Sends a report. Answers whether its picture arrived: the report is stored
+// before the picture is, so a lost picture must not look like a lost report,
+// or people would send it twice.
+export async function sendReport(call, { app, version, context, kind, note, marks, picture }) {
+  const { upload: form } = await ask(call, '/reports', {
+    ...Object.fromEntries(Object.entries(context ?? {}).filter(([, id]) => id != null).map(([name, id]) => [name, String(id)])), // the service takes text ids
+    app, version, kind, note,
+    marks: picture ? marks : [],
+    image_type: picture?.blob.type ?? '',
+    page: window.location.pathname, // never the query: it can hold tokens
+    screen: `${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio}`,
+    browser: navigator.userAgent,
+  })
+  if (!picture) return true
+  try {
+    await upload(form, picture.blob).catch(() => upload(form, picture.blob)) // once more, for a phone's bad moment
+    return true
+  } catch (error) {
+    console.error('report a problem: the picture did not upload', error)
+    return false
+  }
+}

@@ -11,6 +11,8 @@ service/internal/store       one DynamoDB table (REPORT#, LIMIT#, BLOCK#) with i
 service/internal/images      the private bucket: upload form, checked link, copy, delete
 terraform                    Lambda and Function URL, table, bucket, origin-verify secret, alarms (to 521studios-<env>-alarms); <env>.tfvars holds the issuer, SPA client ids and app origins
 bin/triage                   the PM's script (rpt:triage): list, show and close accepted reports
+web/src                      the button other apps install (package.json is at the root for that): index.jsx is its API; picture.js burns in Cover and redraws photos
+web/demo                     a pretend app and service, for looking and for the tests
 service/internal/dynamotest  a fresh table on DynamoDB Local for each test; keep its shape in step with terraform's
 ```
 
@@ -21,11 +23,13 @@ service/internal/dynamotest  a fresh table on DynamoDB Local for each test; keep
 - The image is checked on every open, because its form works more than once, and the link is signed with the type found.
 - Retention has no scheduled job: S3 expires `open/` after 365 days and `closed/` after 90. Closing copies the image, updates the record, then deletes the original. An image over 275 days old stays in `open/`. The bucket must stay unversioned.
 - The record holds the reporter's id, never a name or email, and a page's path, never its query.
+- **What someone covers must be gone from the uploaded file,** not drawn over it, and a photo's location never leaves the device. Both are in `web/src/picture.js`; no picture is sent that didn't pass through it.
 - Never answer 502, 503 or 504: lets-roll's CloudFront swaps them for its HTML page.
 
 ## Tests
 - They need DynamoDB Local, and fail without it: `docker run -d --name report-dynamo -m 512m -p 127.0.0.1:8021:8000 amazon/dynamodb-local`. `DYNAMODB_LOCAL` points elsewhere.
 - Go on ares: `GOFLAGS=-p=4 GOMAXPROCS=4 nice -n 19 ionice -c3 go test ./internal/<pkg>`; check `uptime` and /proc/pressure/memory first (TEAM.md).
+- Web: `npm test` runs Playwright on the demo, two workers, about 20 s. CI adds WebKit. To run that on ares, use Playwright's own container (`mcr.microsoft.com/playwright:v<version>-noble`, `CI=1`, `--project webkit-phone`).
 - `git config core.hooksPath .githooks` turns on the gofmt gate.
 
 ## Deploy
