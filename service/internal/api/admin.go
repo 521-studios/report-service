@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -172,21 +173,21 @@ var errTooRecent = errors.New("a report's upload form still works")
 // upload form still works, because a picture arriving after the delete would
 // have no record left to find it by. The log line lets the deletion be done
 // again on a table restored from backup (README). It comes before the first
-// delete, so a run cut short can't have deleted anything unlogged.
+// delete, so a run cut short can't have deleted anything unlogged, and also
+// when nothing was found: a backup may still have it.
 func (s *server) deletePerson(w http.ResponseWriter, r *http.Request) {
 	sub := r.PathValue("sub")
 	var retryAt time.Time
-	logged := false
+	logOnce := sync.OnceFunc(func() {
+		line, _ := json.Marshal(map[string]any{"event": "REPORTS_DELETED", "sub": sub, "at": s.now().UTC()}) // can't fail
+		events.Print(string(line))
+	})
 	n, err := s.store.DeletePerson(r.Context(), sub, func(rep store.Summary) error {
 		if at := rep.CreatedAt.Add(images.UploadTTL); s.now().Before(at) {
 			retryAt = at
 			return errTooRecent
 		}
-		if !logged {
-			line, _ := json.Marshal(map[string]any{"event": "REPORTS_DELETED", "sub": sub, "at": s.now().UTC()}) // can't fail
-			events.Print(string(line))
-			logged = true
-		}
+		logOnce()
 		return s.images.DeleteAll(r.Context(), rep.ID)
 	})
 	if errors.Is(err, errTooRecent) {
@@ -197,6 +198,7 @@ func (s *server) deletePerson(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
+	logOnce()
 	writeJSON(w, http.StatusOK, map[string]int{"deleted": n})
 }
 

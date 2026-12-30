@@ -532,6 +532,12 @@ func TestDeletePerson(t *testing.T) {
 	if strings.Count(logged.String(), `"sub":"9"`) != 1 {
 		t.Errorf("a half-done deletion logged %q", logged.String())
 	}
+
+	// Nothing here, but a backup may have it.
+	g.do(boss, "DELETE", "people/10/reports", "", 200)
+	if !strings.Contains(logged.String(), `"sub":"10"`) {
+		t.Errorf("a deletion that found nothing logged %q", logged.String())
+	}
 }
 
 func TestOriginGate(t *testing.T) {
