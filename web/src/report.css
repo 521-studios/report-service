@@ -235,7 +235,7 @@ dialog.Report521 {
 .Report521__labels { display: grid; gap: 4px; min-width: 0; font-size: 14px; }
 .Report521__labels ul { display: grid; gap: 4px; list-style: none; }
 .Report521__labels li { margin: 0; padding-left: 8px; border-left: 2px solid #ff3b6b; color: #ececec; white-space: pre-wrap; overflow-wrap: anywhere; }
-.Report521__lost { grid-column: 1 / -1; }
+.Report521__lost { position: sticky; bottom: 16px; grid-column: 1 / -1; box-shadow: 0 4px 16px #000; } /* always in view, and never over the list's tabs */
 .Report521__nopicture { display: grid; gap: 12px; justify-items: start; color: #b5b5b5; }
 @media (max-width: 1100px) { /* the picture comes before the decision */
   .Report521__report { grid-template: none / minmax(0, 1fr); }

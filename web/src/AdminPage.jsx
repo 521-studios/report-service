@@ -31,7 +31,7 @@ function Picture({ report, busy, onRetry }) {
   if (image.state !== 'ok' || failed) {
     return (
       <div className='Report521__nopicture'>
-        <p>{failed ? "The picture didn't load." : image.state === 'waiting' ? 'The picture may still be on its way.' : 'No picture.'}</p>
+        <p>{failed ? "The picture didn't load." : image.state === 'waiting' ? 'The picture shows a few minutes after the report is sent, once it can no longer be changed.' : 'No picture.'}</p>
         {(failed || image.state === 'waiting') && <button type='button' disabled={busy} onClick={onRetry}>Try again</button>}
         <Labels labels={labels} />
       </div>
@@ -103,10 +103,12 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
     setError(null)
     try {
       await moveReport(call, id, { from: report.status, to, reply: line })
-      if (to !== 'accepted') delete drafts[id]
+      if (to !== 'accepted') {
+        delete drafts[id]
+        setReply(line)
+      }
       setReport((was) => was && { ...was, status: to, reply: line })
       onMoved(id, to)
-      heading.current?.focus() // the button may be gone; this also reads the new status out
     } catch (failure) {
       console.error('report a problem: could not change a report', failure)
       const now = failure.cause?.error === 'status_changed' && failure.cause.status
@@ -116,6 +118,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
       if (now) onMoved(id, now)
     }
     setBusy(false)
+    heading.current?.focus() // the button pressed may be gone; this also reads the status out
     again() // the day its picture goes may have moved, and so may someone else's answer
   }
 
@@ -152,7 +155,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
       <div className='Report521__decide'>
         {error && <p className='Report521__error' role='alert'>{error}</p>}
         {report.status === 'new' && (
-          <button type='button' className='Report521__main' disabled={busy} onClick={() => move('accepted')}>Accept</button>
+          <button type='button' className='Report521__main' disabled={busy || report.image.state === 'waiting'} onClick={() => move('accepted')}>Accept</button>
         )}
         <label>
           Answer
@@ -166,7 +169,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
         </div>
         {closed && (
           <>
-            <button type='button' disabled={busy} onClick={() => move('accepted')}>Open again</button>
+            <button type='button' disabled={busy || report.image.state === 'waiting'} onClick={() => move('accepted')}>Open again</button>
             {report.image.deleted_on && (
               <p>Opening it again takes the answer away, and doesn't keep the picture longer: it's still deleted on {utcDay.format(new Date(report.image.deleted_on))}.</p>
             )}
@@ -197,6 +200,7 @@ export default function AdminPage({ call, reportId, onOpen }) {
   const [moved, setMoved] = useState({}) // statuses changed since the list was asked for, by id
   const [lost, setLost] = useState(null) // a decision that failed after its report was closed
   const drafts = useRef({}) // answers begun, so reading another report doesn't lose them
+  const page = useRef(null)
   const rows = useRef(null)
   const asked = useRef(0) // the newest list request; an older one's answer is dropped
 
@@ -228,8 +232,7 @@ export default function AdminPage({ call, reportId, onOpen }) {
   }, [reportId])
 
   return (
-    <div className='Report521 Report521__admin' data-open={reportId ? true : undefined}>
-      {lost && <p className='Report521__error Report521__lost' role='alert'>{lost} <button type='button' onClick={() => setLost(null)}>Dismiss</button></p>}
+    <div className='Report521 Report521__admin' ref={page} data-open={reportId ? true : undefined}>
       <div className='Report521__list' ref={rows}>
         <div className='Report521__tabs' role='group' aria-label='Which reports'>
           {TABS.map(([id, name]) => (
@@ -259,6 +262,7 @@ export default function AdminPage({ call, reportId, onOpen }) {
           onLoaded={(report) => setStatus((was) => was ?? report?.status ?? 'new')}
           onMoved={(id, to) => setMoved((was) => ({ ...was, [id]: to }))} onLost={setLost} />
       ) : <p className='Report521__pick'>Pick a report to read it.</p>}
+      {lost && <p className='Report521__error Report521__lost' role='alert'>{lost} <button type='button' onClick={() => { setLost(null); (page.current.querySelector('h3') ?? page.current.querySelector('[aria-pressed=true]'))?.focus() }}>Dismiss</button></p>}
     </div>
   )
 }

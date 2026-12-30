@@ -7,6 +7,7 @@ const SAYS = {
   service_daily_limit: "We've had too many reports today. Try again tomorrow.",
   admin_only: 'Only 521 app admins can read these.',
   invalid_token: 'Your sign-in has run out. Reload the page.',
+  too_recent: 'Its picture can still change. Try again in a few minutes.',
   report_not_found: "That report isn't there. It may have been deleted.",
 }
 
