@@ -49,9 +49,16 @@ function fixCopy(node) {
     if (node.style.position === 'sticky') Object.assign(node.style, { position: 'relative', inset: 'auto' })
     if (x || y) node.style.transform = `translate(${x}px, ${y}px)`
   }
+  if (node.hasAttribute?.('data-report-hide')) node.style.opacity = '0'
   // The button is dimmed while this runs; the page being reported didn't have it so.
   if (node.classList?.contains('Report521__button')) node.style.opacity = '1'
 }
+
+// The first of the body and the page with a colour, else the browser's white. A
+// see-through picture would look different here and to an admin.
+const pageColour = () => [document.body, document.documentElement]
+  .map((el) => window.getComputedStyle(el).backgroundColor)
+  .find((colour) => colour !== 'rgba(0, 0, 0, 0)') ?? '#fff'
 
 async function draw() {
   const removeNotes = notePinnedBars()
@@ -62,7 +69,7 @@ async function draw() {
       height: window.innerHeight,
       // Twice the CSS size is sharp enough; a phone's 3x would only make a bigger file.
       scale: Math.min(window.devicePixelRatio || 1, 2),
-      backgroundColor: window.getComputedStyle(document.body).backgroundColor,
+      backgroundColor: pageColour(),
       features: { restoreScrollPosition: true },
       timeout: 5000, // for each image or font; one that fails is left blank
       filter: (node) => !offScreen.has(node.parentNode),

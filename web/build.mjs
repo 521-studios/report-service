@@ -20,7 +20,7 @@ if (process.argv.includes('--serve')) {
     ...shared,
     entryPoints: { demo: 'web/demo/demo.jsx' },
     outdir: 'web/demo/dist',
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: { 'process.env.NODE_ENV': '"development"' },
   })
   await demo.watch()
   const { port } = await demo.serve({ servedir: 'web/demo', host: '127.0.0.1', port: Number(process.env.PORT) || 5190 })

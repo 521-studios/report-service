@@ -76,7 +76,7 @@ test('the picture is what was on screen: scrolled, with the sticky bars', async 
   await send(page).click()
   await expect(page.getByText(/^Sent\./)).toBeVisible()
   const { height } = page.viewportSize()
-  const { colours: [band, bar] } = await uploaded(page, [[0.5, 28 / height], [0.9, 80 / height]])
+  const { colours: [band, bar] } = await uploaded(page, [[0.01, 28 / height], [0.9, 80 / height]])
   expect(band).toEqual([247, 150, 57])
   expect(bar).toEqual([20, 23, 27])
 })
@@ -122,8 +122,9 @@ test('sends without the picture, and says nothing of one', async ({ page }) => {
   expect(await page.evaluate(() => window.demo.uploads.length)).toBe(0)
 })
 
-test('a note is required', async ({ page }) => {
+test('a note is required, and blanks are not one', async ({ page }) => {
   await open(page)
+  await note(page).fill('  \n ')
   await send(page).click()
   await expect(note(page)).toBeFocused()
   expect(await sent(page)).toEqual([])
@@ -219,6 +220,133 @@ test('Escape asks before it discards, every time', async ({ page }) => {
   await page.keyboard.press('Escape')
   expect(asked).toBe(3)
   await expect(note(page)).toHaveValue('Precious words')
+})
+
+test('no way out loses a report without asking', async ({ page }) => {
+  await open(page, 'fail=daily_limit')
+  await note(page).fill('Precious words')
+  await send(page).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  let asked = 0
+  page.on('dialog', (d) => { asked += 1; d.dismiss() })
+  await page.evaluate(() => document.activeElement.blur()) // where a failed send leaves the focus
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('Escape')
+  expect(asked).toBe(3)
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  expect(asked).toBe(4)
+  await page.evaluate(() => document.querySelector('dialog').close()) // as a phone's second Back does
+  await expect.poll(() => asked).toBe(5)
+  await expect(note(page)).toHaveValue('Precious words')
+  await expect(note(page)).toBeInViewport()
+})
+
+test('marks alone are worth asking about, and yes discards', async ({ page }) => {
+  await open(page)
+  await drag(page, 'Box', [0.2, 0.3], [0.5, 0.5])
+  const asked = []
+  page.on('dialog', (d) => { asked.push(d.message()); d.accept() })
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(screen(page)).toHaveCount(0)
+  expect(asked).toEqual(['Discard this report?'])
+})
+
+test('while it sends, nothing can be drawn or closed', async ({ page }) => {
+  await open(page, 'slow')
+  await page.getByRole('button', { name: 'Cover', exact: true }).click()
+  await note(page).fill('x')
+  let asked = 0
+  page.on('dialog', (d) => { asked += 1; d.accept() })
+  const box = await marks(page).boundingBox()
+  await send(page).click()
+  await expect(page.getByRole('button', { name: 'Sending…' })).toBeVisible()
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6)
+  await page.mouse.up()
+  await expect(page.locator('.Report521__cover')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByText(/^Sent\./)).toBeVisible()
+  expect(asked).toBe(0)
+})
+
+test('a picture that cannot be covered is not sent', async ({ page }) => {
+  await open(page)
+  await drag(page, 'Cover', [0.1, 0.1], [0.9, 0.4])
+  await note(page).fill('x')
+  await page.evaluate(() => { HTMLCanvasElement.prototype.toBlob = function (done) { done(null) } })
+  await send(page).click()
+  await expect(page.getByRole('alert')).toHaveText("Not sent. We couldn't cover the picture. Try again, or send without it.")
+  expect(await sent(page)).toEqual([])
+})
+
+test('Escape in a label drops the label only', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Text', exact: true }).click()
+  await marks(page).click()
+  await page.getByRole('textbox', { name: 'Label text' }).fill('no')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('textbox', { name: 'Label text' })).toHaveCount(0)
+  await expect(page.locator('.Report521__marks text')).toHaveCount(0)
+  await expect(screen(page)).toBeVisible()
+})
+
+test('the picture shows, and leaves the email out', async ({ page }) => {
+  await page.goto('/')
+  const email = await page.locator('#email').boundingBox()
+  await button(page).click()
+  const shown = page.getByAltText('What will be sent')
+  await expect.poll(() => shown.evaluate((img) => img.complete && img.naturalWidth)).toBeGreaterThan(0)
+  await note(page).fill('x')
+  await send(page).click()
+  await expect(page.getByText(/^Sent\./)).toBeVisible()
+  const { width, height } = page.viewportSize()
+  const row = Array.from({ length: 20 }, (_, i) => [(email.x + email.width * (i + 0.5) / 20) / width, (email.y + email.height / 2) / height])
+  const { colours } = await uploaded(page, row)
+  expect(new Set(colours.map(String))).toEqual(new Set(['247,150,57'])) // the bare band
+})
+
+test('a page with no colour of its own is sent as it looks: white', async ({ page }) => {
+  await open(page, 'plain')
+  await note(page).fill('x')
+  await send(page).click()
+  await expect(page.getByText(/^Sent\./)).toBeVisible()
+  expect((await uploaded(page, [[0.005, 0.5]])).colours[0]).toEqual([255, 255, 255])
+})
+
+test('a picture over 5 MB is made smaller', async ({ page }) => {
+  await open(page)
+  const base64 = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1600, height: 1600 })
+    const ink = canvas.getContext('2d')
+    const noise = ink.createImageData(1600, 1600)
+    for (let i = 0; i < noise.data.length; i += 1) noise.data[i] = i % 4 === 3 ? 255 : Math.random() * 256
+    ink.putImageData(noise, 0, 0)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  const buffer = Buffer.from(base64, 'base64')
+  expect(buffer.length).toBeGreaterThan(5 * 1024 * 1024)
+  await page.getByLabel('Picture from this device').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer })
+  await expect.poll(() => page.getByAltText('What will be sent').evaluate((img) => img.naturalWidth)).toBe(1600)
+  await note(page).fill('x')
+  await send(page).click()
+  await expect(page.getByText(/^Sent\./)).toBeVisible()
+  const picture = await uploaded(page)
+  expect(picture).toMatchObject({ type: 'image/jpeg', declared: 'image/jpeg' })
+  expect(picture.text.length).toBeLessThanOrEqual(5 * 1024 * 1024)
+})
+
+test('nonsense from the server harms neither the app nor the screen', async ({ page }) => {
+  await open(page, 'broken')
+  await page.getByRole('button', { name: 'Your reports' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Something went wrong. Try again in a minute.')
+  await expect(page.getByText('Loading…')).toHaveCount(0)
+  await expect(page.locator('#secret')).toBeVisible()
+})
+
+test('an app can vouch for an admin itself', async ({ page }) => {
+  await open(page, 'vouched')
+  await expect(page.getByRole('link', { name: 'All reports (admin)' })).toBeVisible()
+  await expect(page.locator('.Report521__count')).toHaveCount(0)
 })
 
 test('an answer opens "Your reports" first, once', async ({ page }) => {

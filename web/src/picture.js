@@ -39,7 +39,7 @@ export const fromFile = (file) => draw(file, MAX_SIDE)
 
 // The picture with its covered parts gone: they are painted over before the
 // file is made, out to whole pixels, so no edge shows through.
-export function burnIn(picture, covers) {
+export async function burnIn(picture, covers) {
   if (!covers.length) return picture
   return draw(picture.blob, Infinity, (ink) => {
     ink.fillStyle = '#000'

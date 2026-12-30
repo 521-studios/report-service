@@ -1,14 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Marks from './Marks.jsx'
 import { markFromDrag, pinch, toImagePoint } from './marks.js'
 
 const WHOLE = { scale: 1, x: 0, y: 0 }
 
 // The picture with the marks being drawn on it. One finger or the mouse draws;
-// two fingers zoom and move the picture.
-export default function Picture({ picture, tool, marks, addMark }) {
-  const url = useMemo(() => URL.createObjectURL(picture.blob), [picture])
-  useEffect(() => () => URL.revokeObjectURL(url), [url])
+// two fingers zoom and move the picture. While locked nothing can be drawn: a
+// cover added after Send would show here and not be in the file.
+export default function Picture({ picture, tool, marks, addMark, locked }) {
+  const [url, setUrl] = useState(null)
+  useEffect(() => {
+    const made = URL.createObjectURL(picture.blob)
+    setUrl(made)
+    return () => URL.revokeObjectURL(made)
+  }, [picture])
   const surface = useRef(null)
   const fingers = useRef(new Map())
   const zooming = useRef(null) // { view, start, corner, size } as the second finger went down
@@ -37,7 +42,7 @@ export default function Picture({ picture, tool, marks, addMark }) {
       const corner = { x: rect.left - view.x, y: rect.top - view.y }
       zooming.current = { view, start: between(corner), corner, size: { width: rect.width / view.scale, height: rect.height / view.scale } }
       setDrag(null)
-    } else if (e.isPrimary && tool !== 'text') {
+    } else if (e.isPrimary && tool !== 'text' && !locked) {
       setDrag({ from: point(e), to: point(e) })
     }
   }
@@ -50,11 +55,11 @@ export default function Picture({ picture, tool, marks, addMark }) {
   }
   const lift = (e) => fingers.current.delete(e.pointerId)
   const up = (e) => {
-    if (lift(e) && drawing) addMark(drawing)
+    if (lift(e) && drawing && !locked) addMark(drawing)
     setDrag(null)
   }
   // zooming stays set until the next first finger, so the click a pinch may end in places no label.
-  const placeLabel = (e) => { if (tool === 'text' && !zooming.current) setLabel({ ...point(e), text: '' }) }
+  const placeLabel = (e) => { if (tool === 'text' && !locked && !zooming.current) setLabel({ ...point(e), text: '' }) }
 
   const saveLabel = () => {
     if (label?.text.trim()) addMark({ type: 'text', x: label.x, y: label.y, text: label.text.trim() })
@@ -71,7 +76,7 @@ export default function Picture({ picture, tool, marks, addMark }) {
       '--shape': picture.width / picture.height,
       transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
     }}>
-      <img src={url} alt='What will be sent' draggable={false} />
+      <img src={url ?? undefined} alt='What will be sent' draggable={false} />
       <Marks ref={surface} size={picture} marks={drawing ? [...marks, drawing] : marks} data-tool={tool}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={(e) => { lift(e); setDrag(null) }}
         onClick={placeLabel} />

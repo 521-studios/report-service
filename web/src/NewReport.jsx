@@ -16,8 +16,8 @@ const PictureIcon = () => (
 )
 
 // Marks up the picture, takes a note and sends both. A failed send keeps everything.
-export default function NewReport({ call, about, capture, hidden, corner, onDirty, onSent, onCancel }) {
-  const form = useRef(null)
+export default function NewReport({ call, about, capture, hidden, corner, onState, onSent, onCancel }) {
+  const words = useRef(null)
   const file = useRef(null)
   const [picture, setPicture] = useState(capture)
   const [tool, setTool] = useState('box')
@@ -28,7 +28,7 @@ export default function NewReport({ call, about, capture, hidden, corner, onDirt
   const [error, setError] = useState(null)
 
   const dirty = marks.length > 0 || note.trim() !== '' || picture !== capture
-  useEffect(() => onDirty(dirty), [dirty])
+  useEffect(() => onState({ dirty, sending }), [dirty, sending])
 
   const pickPicture = () => {
     if (!marks.length || window.confirm('Use another picture? What you drew on this one will be lost.')) file.current.click()
@@ -48,15 +48,20 @@ export default function NewReport({ call, about, capture, hidden, corner, onDirt
   }
 
   const send = async (withPicture) => {
-    if (sending || !form.current.reportValidity()) return
+    if (sending) return
+    words.current.setCustomValidity(note.trim() ? '' : 'Write a few words first.')
+    if (!words.current.reportValidity()) return
     setSending(true)
     setError(null)
     try {
       const covers = marks.filter((mark) => mark.type === 'cover')
+      const covered = withPicture && picture ? await burnIn(picture, covers).catch((cause) => {
+        throw new Error("We couldn't cover the picture. Try again, or send without it.", { cause })
+      }) : null
       const arrived = await sendReport(call, {
         ...about, kind, note,
         marks: marks.filter((mark) => mark.type !== 'cover'),
-        picture: withPicture && picture ? await burnIn(picture, covers) : null,
+        picture: covered,
       })
       onSent(arrived)
     } catch (failure) {
@@ -89,7 +94,7 @@ export default function NewReport({ call, about, capture, hidden, corner, onDirt
               )}
             </div>
             <div className='Report521__frame'>
-              <Picture key={picture.blob.size + picture.width} picture={picture} tool={tool} marks={marks}
+              <Picture key={picture.blob.size + picture.width} picture={picture} tool={tool} marks={marks} locked={sending}
                 addMark={(mark) => setMarks((all) => all.length < MAX_MARKS ? [...all, mark] : all)} />
             </div>
           </>
@@ -100,10 +105,11 @@ export default function NewReport({ call, about, capture, hidden, corner, onDirt
           </div>
         )}
       </div>
-      <form className='Report521__form' ref={form} onSubmit={(e) => { e.preventDefault(); send(true) }}>
+      <form className='Report521__form' noValidate onSubmit={(e) => { e.preventDefault(); send(true) }}>
         <label className='Report521__note'>
           {kind === 'bug' ? 'What went wrong?' : 'What would you like?'}
-          <textarea required maxLength={5000} rows={5} value={note} disabled={sending} onChange={(e) => setNote(e.target.value)} />
+          <textarea ref={words} aria-required maxLength={5000} rows={5} value={note} disabled={sending}
+            onChange={(e) => { e.target.setCustomValidity(''); setNote(e.target.value) }} />
         </label>
         <fieldset>
           <legend>What is it?</legend>

@@ -15,23 +15,45 @@ const Bullhorn = () => (
 
 function Screen({ call, about, capture, first, adminHref, onSeen, onClose }) {
   const dialog = useRef(null)
-  const dirty = useRef(false)
+  const now = useRef({ dirty: false, sending: false })
+  const leaving = useRef(false)
   const [view, setView] = useState(first) // new, reports, sent or unpictured
   const sent = view === 'sent' || view === 'unpictured'
 
-  useEffect(() => { dialog.current.showModal() }, [])
+  const close = () => {
+    if (!sent && (now.current.sending || (now.current.dirty && !window.confirm('Discard this report?')))) return
+    leaving.current = true
+    dialog.current.close()
+  }
+  const latest = useRef(close)
+  latest.current = close
 
-  const mayClose = () => sent || !dirty.current || window.confirm('Discard this report?')
-  const close = () => { if (mayClose()) dialog.current.close() }
+  // Escape is ours, wherever the focus is: a dialog may refuse the browser's only
+  // once before the next one closes it.
+  useEffect(() => {
+    if (!dialog.current.open) dialog.current.showModal()
+    const key = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      e.preventDefault()
+      latest.current()
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [])
+
+  // A phone's second Back can't be refused, so what it closed opens again, and asks.
+  const closed = () => {
+    if (leaving.current) { onClose(); return }
+    dialog.current.showModal()
+    close()
+  }
 
   return (
-    <dialog className='Report521' ref={dialog} aria-label='Report a problem' onClose={onClose}
-      // Escape is ours: the browser lets a dialog refuse it only once. cancel is a phone's Back.
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close() } }}
-      onCancel={(e) => { if (e.target === dialog.current && !mayClose()) e.preventDefault() }}>
+    <dialog className='Report521' ref={dialog} aria-label='Report a problem' onClose={closed}
+      onCancel={(e) => { if (e.target === dialog.current) { e.preventDefault(); close() } }}>
       {!sent && (
         <NewReport call={call} about={about} capture={capture} hidden={view !== 'new'}
-          onDirty={(is) => { dirty.current = is }} onCancel={close}
+          onState={(state) => { now.current = state }} onCancel={close}
           onSent={(arrived) => setView(arrived ? 'sent' : 'unpictured')}
           corner={(
             <p className='Report521__corner'>
@@ -54,7 +76,9 @@ function Screen({ call, about, capture, first, adminHref, onSeen, onClose }) {
 
 /**
  * The bullhorn for the orange band: takes a picture of the page, then opens the
- * report screen on it. Show it to signed-in people only.
+ * report screen on it. Show it to signed-in people only. Anything on the page
+ * marked data-report-hide is left out of the picture: the app marks the
+ * person's email.
  *
  * app        'lets-roll', 'encounter-builder', 'party-treasure' or 'monster-lab'
  * version    the app's build, as text

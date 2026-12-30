@@ -1,5 +1,7 @@
 // A pretend app with a pretend service, for trying the button and for the tests.
-// ?admin, ?unread, ?fail=<error>, ?lose=<n> (n uploads fail), ?nocapture.
+// ?admin, ?vouched (the app says so, as Let's Roll does), ?unread, ?fail=<error>,
+// ?lose=<n> (n uploads fail), ?nocapture, ?slow, ?broken (HTML for answers), ?plain (no page colour).
+import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ReportButton } from '../src/index.jsx'
 import './demo.css'
@@ -18,10 +20,11 @@ const answer = (body, status = 200) => new Response(body === null ? null : JSON.
 async function call(path, init) {
   const body = init.body && JSON.parse(init.body)
   seen.calls.push({ path, body })
+  if (ask.has('broken')) return new Response('<html>')
   if (path === '/summary') return answer({ unread, ...(ask.has('admin') && { new: 3 }) })
   if (path === '/mine') return answer({ reports: reports.map((r) => ({ ...r, unread: r.unread && unread })) })
   if (path === '/mine/seen') { unread = false; return answer(null, 204) }
-  await new Promise((done) => setTimeout(done, 300))
+  await new Promise((done) => setTimeout(done, ask.has('slow') ? 1500 : 300))
   if (ask.has('fail')) return answer({ error: ask.get('fail') }, 429)
   return answer({ id: 'd', upload: body.image_type ? { url: '/upload', fields: { key: 'open/d', 'Content-Type': body.image_type } } : null }, 201)
 }
@@ -35,13 +38,16 @@ window.fetch = async (url, init) => {
 }
 if (ask.has('nocapture')) HTMLCanvasElement.prototype.toBlob = function (done) { done(null) }
 
+if (ask.has('plain')) document.body.style.background = 'none'
+
 const rows = Array.from({ length: 60 }, (_, i) => i + 1)
 createRoot(document.getElementById('app')).render(
-  <>
+  <StrictMode>
     <header className='band'>
       <h1>Pretend App&nbsp;<small>(Demo)</small></h1>
       <span>
-        <ReportButton app='party-treasure' version='demo' call={call} context={{ game_id: '42' }} adminHref='#admin' />
+        <ReportButton app='party-treasure' version='demo' call={call} context={{ game_id: 42 }} adminHref='#admin' admin={ask.has('vouched')} />
+        <span id='email' data-report-hide>dm@example.com</span>
         <b className='avatar'>D</b>
       </span>
     </header>
@@ -50,5 +56,5 @@ createRoot(document.getElementById('app')).render(
       <p id='secret'>The innkeeper is a dragon</p>
       <ul>{rows.map((n) => <li key={n}>Goblin warrior {n}<i>HP {n + 6}</i></li>)}</ul>
     </main>
-  </>,
+  </StrictMode>,
 )
