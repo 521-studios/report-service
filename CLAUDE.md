@@ -10,6 +10,7 @@ service/internal/auth        JWKS verifier (copied from membership-service) and 
 service/internal/store       one DynamoDB table (REPORT#, LIMIT#, BLOCK#) with indexes by_status and by_sub
 service/internal/images      the private bucket: upload form, checked link, copy, delete
 terraform                    Lambda and Function URL, table, bucket, origin-verify secret, alarms (to 521studios-<env>-alarms); <env>.tfvars holds the issuer, SPA client ids and app origins
+bin/triage                   the PM's script (rpt:triage): list, show and close accepted reports
 service/internal/dynamotest  a fresh table on DynamoDB Local for each test; keep its shape in step with terraform's
 ```
 

@@ -76,5 +76,5 @@ LIVE=report-service-<env> OLD=report-service-<env>-restored BUCKET=521studios-<e
      done
    ```
    "ConditionalCheckFailed" means the live table already has that one. Blocks aren't copied: if the live table was lost, block those people again.
-5. List the deletions again, since the time you noted in step 2. For each `sub`, run `DELETE /people/{sub}/reports` again: it may have run before step 4 copied their reports back.
+5. List the deletions again, since a minute before the time you noted in step 2 (the log can lag). For each `sub`, run `DELETE /people/{sub}/reports` again: it may have run before step 4 copied their reports back.
 6. Delete `$OLD` and `item.json`.
