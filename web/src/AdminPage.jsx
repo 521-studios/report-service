@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import Marks from './Marks.jsx'
 import { getPicture, getReport, getReports, moveReport } from './service.js'
@@ -100,9 +100,10 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
     return () => { gone = true }
   }, [loads])
 
-  // Reads the report out, and brings its top into view on a phone.
+  // Reads the report out, and brings its top into view on a phone. Before it's
+  // painted: later, it took the focus from an answer box already in use.
   const shown = report !== null
-  useEffect(() => { if (shown) heading.current.focus() }, [shown])
+  useLayoutEffect(() => { if (shown) heading.current.focus() }, [shown])
   useEffect(() => { here.current = true; return () => { here.current = false } }, [])
 
   const write = (text) => {
