@@ -295,7 +295,7 @@ test('Your reports: focus follows, closing asks, and a cancelled file chooser do
   await expect(note(page)).toHaveValue('Precious words')
 })
 
-for (const [width, height] of [[320, 568], [390, 480]]) {
+for (const [width, height, scrolls] of [[320, 568], [390, 480], [320, 480, true]]) {
   test(`at ${width}x${height} the note shows, even with a cover and an error`, async ({ page }) => {
     await page.setViewportSize({ width, height })
     await open(page, 'fail=daily_limit')
@@ -307,12 +307,15 @@ for (const [width, height] of [[320, 568], [390, 480]]) {
       const box = (name) => document.querySelector(name).getBoundingClientRect()
       const [form, label, words, picture, buttons] = ['form', '.Report521__note', 'textarea', '.Report521__frame', '.Report521__buttons'].map((n) => box(`.Report521 ${n}`))
       const row = [...document.querySelectorAll('.Report521__tools button')].map((b) => b.getBoundingClientRect().top)
-      return { label: label.top >= form.top, words: Math.min(words.bottom, form.bottom) - words.top, picture: picture.height, row: new Set(row).size, end: buttons.bottom, wide: document.querySelector('.Report521').scrollWidth }
+      return { label: label.top >= form.top, words: Math.min(words.bottom, form.bottom) - words.top, picture: picture.height, row: new Set(row).size, end: buttons.bottom,
+        apart: box('.Report521__tools').bottom <= label.top, wide: document.querySelector('.Report521__new').scrollWidth }
     })
-    expect(seen).toMatchObject({ label: true, row: 1, wide: width })
+    expect(seen).toMatchObject({ label: true, row: 1, apart: true, wide: width })
     expect(seen.words).toBeGreaterThanOrEqual(8 + 2 * 22)
     expect(seen.picture).toBeGreaterThanOrEqual(80)
-    expect(seen.end).toBeLessThanOrEqual(height)
+    if (!scrolls) expect(seen.end).toBeLessThanOrEqual(height)
+    await send(page).scrollIntoViewIfNeeded()
+    await expect(send(page)).toBeInViewport({ ratio: 1 })
   })
 }
 
@@ -382,6 +385,22 @@ test('a picture over 5 MB is made smaller', async ({ page }) => {
   expect(picture.text.length).toBeLessThanOrEqual(5 * 1024 * 1024)
 })
 
+test('nothing can be sent while a picked picture is being read', async ({ page }) => {
+  await open(page)
+  await note(page).fill('x')
+  await page.evaluate(() => {
+    const real = window.createImageBitmap
+    window.createImageBitmap = async (...args) => { await new Promise((go) => { window.read = go }); return real(...args) }
+  })
+  const buffer = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  await page.getByLabel('Picture from this device').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer })
+  await expect(send(page)).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Send without the picture' })).toBeDisabled()
+  await page.waitForFunction(() => window.read)
+  await page.evaluate(() => window.read())
+  await expect(send(page)).toBeEnabled()
+})
+
 test('nonsense from the server harms neither the app nor the screen', async ({ page }) => {
   await open(page, 'broken')
   await page.getByRole('button', { name: 'Your reports' }).click()
@@ -440,7 +459,7 @@ test('everything needed is on screen, and nothing scrolls sideways', async ({ pa
   }
   const row = await Promise.all(['Box', 'Use my own picture'].map((name) => page.getByRole('button', { name, exact: true }).boundingBox()))
   expect(row[0].y).toBe(row[1].y)
-  expect(await page.evaluate(() => { const d = document.querySelector('dialog'); return d.scrollWidth - d.clientWidth })).toBe(0)
+  expect(await page.evaluate(() => { const d = document.querySelector('.Report521__new'); return d.scrollWidth - d.clientWidth })).toBe(0)
 })
 
 test('two fingers zoom and draw nothing; one finger then draws where it touches @touch', async ({ page, isMobile }) => {

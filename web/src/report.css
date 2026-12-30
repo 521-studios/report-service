@@ -190,8 +190,9 @@
    picture shrinks first, so the note always shows. */
 @media (max-width: 700px) {
   .Report521__new { display: flex; flex-direction: column; gap: 8px; padding: 0; overflow-y: auto; }
-  .Report521__stage { flex: 0 1 auto; gap: 8px; }
-  .Report521__frame { flex: 0 1 44dvh; order: -1; min-height: 80px; }
+  .Report521__stage { flex: 0 1 calc(44dvh + 52px); min-height: auto; gap: 8px; } /* the picture and a row of tools */
+  .Report521__stage:has(.Report521__none) { flex: none; }
+  .Report521__frame { order: -1; min-height: 80px; }
   .Report521__tools { gap: 4px; padding: 0 8px; }
   .Report521__tools button { padding: 0 7px; }
   .Report521 .Report521__own { width: 44px; padding: 0; justify-content: center; }

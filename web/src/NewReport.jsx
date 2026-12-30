@@ -26,6 +26,7 @@ export default function NewReport({ call, about, capture, hidden, corner, onStat
   const [kind, setKind] = useState('bug')
   const [note, setNote] = useState('')
   const [sending, setSending] = useState(false)
+  const [reading, setReading] = useState(false) // a picked picture; until it shows, Send would send the one it replaces
   const [error, setError] = useState(null)
 
   const dirty = marks.length > 0 || note.trim() !== '' || picture !== capture
@@ -42,6 +43,7 @@ export default function NewReport({ call, about, capture, hidden, corner, onStat
     e.target.value = '' // so the same file can be picked again
     if (!picked) return
     setError(null)
+    setReading(true)
     try {
       setPicture(await fromFile(picked))
       setMarks([])
@@ -49,10 +51,11 @@ export default function NewReport({ call, about, capture, hidden, corner, onStat
       console.error('report a problem: could not read the picture', failure)
       setError("That file isn't a picture we can read.")
     }
+    setReading(false)
   }
 
   const send = async (withPicture) => {
-    if (sending) return
+    if (sending || reading) return
     words.current.setCustomValidity(note.trim() ? '' : 'Write a few words first.')
     if (!words.current.reportValidity()) return
     setSending(true)
@@ -76,7 +79,7 @@ export default function NewReport({ call, about, capture, hidden, corner, onStat
   }
 
   const ownPicture = (className) => (
-    <button type='button' className={className} title='Use my own picture' disabled={sending} onClick={pickPicture}>
+    <button type='button' className={className} title='Use my own picture' disabled={sending || reading} onClick={pickPicture}>
       <PictureIcon /><span>Use my own picture</span>
     </button>
   )
@@ -128,8 +131,8 @@ export default function NewReport({ call, about, capture, hidden, corner, onStat
         {picture && <p>521 app admins can see this picture. If you're the GM, cover anything your players shouldn't know.</p>}
         <div className='Report521__buttons'>
           <button type='button' onClick={onCancel}>Cancel</button>
-          {picture && <button type='button' disabled={sending} onClick={() => send(false)}>Send without the picture</button>}
-          <button type='button' className='Report521__main' disabled={sending} onClick={() => send(true)}>{sending ? 'Sending…' : 'Send'}</button>
+          {picture && <button type='button' disabled={sending || reading} onClick={() => send(false)}>Send without the picture</button>}
+          <button type='button' className='Report521__main' disabled={sending || reading} onClick={() => send(true)}>{sending ? 'Sending…' : 'Send'}</button>
         </div>
       </div>
     </div>
