@@ -206,7 +206,7 @@ resource "aws_iam_role_policy" "lambda" {
 # ─── Lambda ──────────────────────────────────────────────────────────────────
 resource "aws_cloudwatch_log_group" "api" {
   name              = "/aws/lambda/${local.name}"
-  retention_in_days = 14
+  retention_in_days = 60 # longer than backups' 35: a restore needs the REPORTS_DELETED lines (README)
   tags              = local.tags
 }
 

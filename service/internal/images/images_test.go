@@ -5,10 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +45,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html") // what the sender claimed
+		w.Header().Set("Last-Modified", "Tue, 05 Jan 2027 10:30:00 GMT")
 		io.WriteString(w, body)
 	case r.Method == http.MethodPut:
 		body, ok := f.objects[r.Header.Get("X-Amz-Copy-Source")]
@@ -111,15 +114,18 @@ func TestLink(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		u, _ := url.Parse(link)
+		if gone := map[string]string{Open: "2028-01-06", Closed: "2027-04-06"}[folder]; link.DeletedOn != gone {
+			t.Errorf("%s: deleted on %s, want %s", name, link.DeletedOn, gone)
+		}
+		u, _ := url.Parse(link.URL)
 		if q := u.Query(); u.Path != "/b/"+name || q.Get("response-content-type") != want || q.Get("X-Amz-Expires") != "300" ||
 			q.Get("response-content-disposition") != "inline" || q.Get("response-cache-control") != "private, no-store" {
-			t.Errorf("%s: %s", name, link)
+			t.Errorf("%s: %s", name, link.URL)
 		}
 	}
 	for _, id := range []string{"svg", "gif", "text", "never-arrived"} {
-		if link, err := s.Link(t.Context(), Open, id); !errors.Is(err, ErrNotFound) || link != "" {
-			t.Errorf("%s: %q %v", id, link, err)
+		if link, err := s.Link(t.Context(), Open, id); !errors.Is(err, ErrNotFound) || link != (Link{}) {
+			t.Errorf("%s: %v %v", id, link, err)
 		}
 		if _, left := f.objects["b/open/"+id]; left {
 			t.Errorf("%s wasn't deleted", id)
@@ -132,6 +138,17 @@ func TestLink(t *testing.T) {
 	f.fail = true
 	if _, err := s.Link(t.Context(), Open, "png"); err == nil || errors.Is(err, ErrNotFound) {
 		t.Errorf("S3 refusing us must not look like a missing image: %v", err)
+	}
+}
+
+// The dates people are shown must be the bucket's real rules.
+func TestDaysMatchTerraform(t *testing.T) {
+	tf, err := os.ReadFile("../../../terraform/main.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("for_each = { open = %d, closed = %d }", days[Open], days[Closed]); !strings.Contains(string(tf), want) {
+		t.Errorf("terraform/main.tf has no %q", want)
 	}
 }
 

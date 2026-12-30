@@ -48,20 +48,21 @@ type fakeImages struct {
 	have   map[string]bool // "open/<id>"
 	log    []string
 	err    error
+	stuck  string // DeleteAll fails for this id
 	copied func() // runs after a copy, before the record changes
 }
 
 func (f *fakeImages) PresignUpload(_ context.Context, id, typ string) (images.Upload, error) {
 	return images.Upload{URL: "https://s3/", Fields: map[string]string{"key": "open/" + id, "Content-Type": typ}}, f.err
 }
-func (f *fakeImages) Link(_ context.Context, folder, id string) (string, error) {
+func (f *fakeImages) Link(_ context.Context, folder, id string) (images.Link, error) {
 	if f.err != nil {
-		return "", f.err
+		return images.Link{}, f.err
 	}
 	if !f.have[folder+"/"+id] {
-		return "", images.ErrNotFound
+		return images.Link{}, images.ErrNotFound
 	}
-	return "https://s3/" + folder + "/" + id, nil
+	return images.Link{URL: "https://s3/" + folder + "/" + id, DeletedOn: "2027-04-06"}, nil
 }
 func (f *fakeImages) CopyToClosed(_ context.Context, id string) error {
 	f.log = append(f.log, "copy")
@@ -83,6 +84,9 @@ func (f *fakeImages) DeleteOpen(_ context.Context, id string) error {
 	return f.err
 }
 func (f *fakeImages) DeleteAll(_ context.Context, id string) error {
+	if id == f.stuck {
+		return errors.New("S3 refuses this one")
+	}
 	delete(f.have, "open/"+id)
 	delete(f.have, "closed/"+id)
 	return f.err
@@ -179,6 +183,9 @@ func TestCreateAndRead(t *testing.T) {
 	state("waiting")
 	g.images.have["open/"+id] = true
 	state("ok")
+	if im := g.do(boss, "GET", "reports/"+id, "", 200)["image"].(map[string]any); im["deleted_on"] != "2027-04-06" {
+		t.Errorf("the day the picture goes: %v", im)
+	}
 	delete(g.images.have, "open/"+id)
 	g.now = g.now.Add(images.UploadTTL - time.Second)
 	state("waiting")
@@ -487,14 +494,23 @@ func TestErrorsStayOnOneLogLine(t *testing.T) {
 
 func TestDeletePerson(t *testing.T) {
 	g := newRig(t)
+	var logged strings.Builder
+	events.SetOutput(&logged)
+	defer events.SetOutput(os.Stdout)
 	id, other := g.send("7"), g.send("8")
 	g.now = g.now.Add(images.UploadTTL - time.Second)
-	if out := g.do(boss, "DELETE", "people/7/reports", "", 409); out["error"] != "too_recent" {
+	if out := g.do(boss, "DELETE", "people/7/reports", "", 409); out["error"] != "too_recent" || out["retry_at"] != "2027-01-05T12:05:00Z" {
 		t.Errorf("while the form works: %v", out)
+	}
+	if logged.Len() != 0 {
+		t.Errorf("a refusal isn't a deletion: %s", logged.String())
 	}
 	g.now = g.now.Add(time.Second)
 	g.images.err = errors.New("S3 is down")
 	g.do(boss, "DELETE", "people/7/reports", "", 500)
+	if want := `{"at":"2027-01-05T12:05:00Z","event":"REPORTS_DELETED","sub":"7"}` + "\n"; logged.String() != want {
+		t.Errorf("logged %s before the first delete, want %s", logged.String(), want)
+	}
 	g.images.err = nil
 	g.do(boss, "GET", "reports/"+id, "", 200)
 	g.images.have["closed/"+id] = true
@@ -504,6 +520,23 @@ func TestDeletePerson(t *testing.T) {
 	g.do(boss, "GET", "reports/"+id, "", 404)
 	if len(g.images.have) != 1 || !g.images.have["open/"+other] {
 		t.Errorf("images left: %v", g.images.have)
+	}
+
+	// One line a run, however many reports.
+	logged.Reset()
+	g.images.stuck = g.send("9")
+	g.now = g.now.Add(time.Minute)
+	g.send("9")
+	g.now = g.now.Add(images.UploadTTL)
+	g.do(boss, "DELETE", "people/9/reports", "", 500)
+	if strings.Count(logged.String(), `"sub":"9"`) != 1 {
+		t.Errorf("a half-done deletion logged %q", logged.String())
+	}
+
+	// Nothing here, but a backup may have it.
+	g.do(boss, "DELETE", "people/10/reports", "", 200)
+	if !strings.Contains(logged.String(), `"sub":"10"`) {
+		t.Errorf("a deletion that found nothing logged %q", logged.String())
 	}
 }
 
