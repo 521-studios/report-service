@@ -79,6 +79,12 @@ type pictures interface {
 	Read(ctx context.Context, folder, id string) ([]byte, string, error)
 }
 
+type person struct {
+	Sub     string `json:"sub"`
+	Blocked bool   `json:"blocked"` // from sending reports
+	Reports []row  `json:"reports"`
+}
+
 type row struct {
 	store.Report
 	File string `json:"picture_file,omitempty"`
@@ -101,6 +107,9 @@ func run(ctx context.Context, st *store.Store, pics pictures, o options, stdout,
 			offered++
 			if o.pictures != "" {
 				data, kind, err := pics.Read(ctx, r.Image, r.ID)
+				if errors.Is(err, images.ErrNotFound) && r.Image == images.Open { // closed since we read the record
+					data, kind, err = pics.Read(ctx, images.Closed, r.ID)
+				}
 				switch {
 				case errors.Is(err, images.ErrNotFound): // never came, or expired
 				case err != nil:
@@ -118,7 +127,7 @@ func run(ctx context.Context, st *store.Store, pics pictures, o options, stdout,
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(rows); err != nil {
+	if err := enc.Encode(person{o.sub, blocked, rows}); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(stderr, "sub %s on %s: reports=%d with_picture=%d pictures_saved=%d blocked=%t\n", o.sub, o.table, len(rows), offered, saved, blocked)

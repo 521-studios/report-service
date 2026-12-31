@@ -62,9 +62,15 @@ func TestRun(t *testing.T) {
 	do := func(sub, dir string) (rows []map[string]any, stderr string, err error) {
 		var out, errw bytes.Buffer
 		if err = run(t.Context(), st, pics, options{table, sub, dir}, &out, &errw); err == nil {
-			if err := json.Unmarshal(out.Bytes(), &rows); err != nil {
-				t.Fatal(err)
+			var p struct {
+				Sub     string
+				Blocked bool
+				Reports []map[string]any
 			}
+			if err := json.Unmarshal(out.Bytes(), &p); err != nil || p.Sub != sub || p.Blocked != (sub == "7") {
+				t.Fatalf("%+v %v", p, err)
+			}
+			rows = p.Reports
 		}
 		return rows, errw.String(), err
 	}
@@ -74,14 +80,20 @@ func TestRun(t *testing.T) {
 	if err != nil || len(rows) != 4 || !strings.Contains(counts, "reports=4 with_picture=3 pictures_saved=2 blocked=true") {
 		t.Fatalf("%d rows, %q, %v", len(rows), counts, err)
 	}
+	notes := map[string]string{png: "one", jpg: "two", never: "three", none: "four"}
 	want := map[string]any{png: png + ".png", jpg: jpg + ".jpg", never: nil, none: nil}
 	for _, r := range rows {
 		id := r["id"].(string)
-		if r["sub"] != "7" || r["note"] == "" || r["picture_file"] != want[id] {
+		if r["sub"] != "7" || r["note"] != notes[id] || r["picture_file"] != want[id] {
 			t.Errorf("row %v", r)
 		}
 	}
 	files, _ := os.ReadDir(dir)
+	for path, mode := range map[string]os.FileMode{dir: 0o700, filepath.Join(dir, png+".png"): 0o600} {
+		if st, err := os.Stat(path); err != nil || st.Mode().Perm() != mode {
+			t.Errorf("%s: %v %v", path, st, err)
+		}
+	}
 	if b, err := os.ReadFile(filepath.Join(dir, jpg+".jpg")); err != nil || string(b) != "closed/"+jpg || len(files) != 2 {
 		t.Errorf("%d files, %q, %v", len(files), b, err)
 	}
@@ -93,6 +105,11 @@ func TestRun(t *testing.T) {
 	}
 	if rows, counts, err := do("9", ""); err != nil || rows == nil || len(rows) != 0 || !strings.Contains(counts, "reports=0 with_picture=0 pictures_saved=0 blocked=false") {
 		t.Errorf("nobody: %v %q %v", rows, counts, err)
+	}
+	// Closed after its record was read: the picture has moved.
+	pics["closed/"+never] = "image/png"
+	if _, counts, err := do("7", filepath.Join(t.TempDir(), "moved")); err != nil || !strings.Contains(counts, "pictures_saved=3") {
+		t.Errorf("a picture that moved: %q %v", counts, err)
 	}
 	pics["open/"+never] = "down"
 	if _, _, err := do("7", filepath.Join(t.TempDir(), "x")); err == nil {
