@@ -66,7 +66,7 @@ It goes in the orange band, just left of the account picture, for signed-in peop
 const call = (path, init) => fetch(`/api/report${path}`, { ...init, headers: { ...init.headers, 'X-Access-Token': token() } })
 ```
 
-Mark the element that shows the person's email with `data-report-hide`, and it's left out of the picture: a report never holds a name or email. To hide a canvas, a video or an iframe, mark an element around it. The other props are described above `ReportButton` in `web/src/index.jsx`. The app's Content-Security-Policy, if it has one, must allow `blob:` and `data:` images, and connections to the picture bucket.
+Mark the element that shows the person's email with `data-report-hide`, and it's left out of the picture: a report never holds a name or email. Mark secret or private links too, inputs included: their values are drawn. To hide a canvas, a video or an iframe, mark an element around it. A font stylesheet from another address (Google Fonts) needs `crossorigin` on its `<link>`, or the picture falls back to another font. Page-wide keyboard shortcuts must do nothing while a `dialog[open]` is there. The other props are described above `ReportButton` in `web/src/index.jsx`. The app's Content-Security-Policy, if it has one, must allow `blob:` and `data:` images, and connections to the picture bucket.
 
 `npm run demo` serves a pretend app with a pretend service on http://127.0.0.1:5190. Add `?admin`, `?unread`, `?nocapture`, `?fail=daily_limit` or `?lose=2` to see each case.
 

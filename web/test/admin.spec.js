@@ -110,16 +110,17 @@ test('a slow picture says it is loading', async ({ page }) => {
     const real = window.fetch
     window.fetch = async (...args) => { if (String(args[0]).startsWith('data:')) await new Promise((go) => { window.arrive = go }); return real(...args) }
   })
+  const arrive = async () => { await page.waitForFunction(() => window.arrive); await page.evaluate(() => window.arrive()) } // once it's asked for
   await page.goto('/?page&report=r1')
   await expect(page.getByText('Loading the picture…')).toBeVisible()
   await expect(button(page, 'Full size')).toBeHidden()
   await expect(button(page, 'Accept')).toBeDisabled()
-  await page.evaluate(() => window.arrive())
+  await arrive()
   await expect(button(page, 'Full size')).toBeVisible()
   await expect(page.getByText('Loading the picture…')).toHaveCount(0)
   await page.goto('/?page&report=f1')
   await expect(button(page, 'Open again')).toBeDisabled()
-  await page.evaluate(() => window.arrive())
+  await arrive()
   await expect(button(page, 'Open again')).toBeEnabled()
 })
 
