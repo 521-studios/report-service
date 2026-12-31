@@ -179,6 +179,26 @@ func TestLink(t *testing.T) {
 	}
 }
 
+// Read gives the bytes and the type found, and deletes nothing.
+func TestRead(t *testing.T) {
+	s, f := newTestStore(t, map[string]string{"b/closed/jpg": jpg, "b/open/svg": "<svg/>"})
+	if data, kind, err := s.Read(t.Context(), Closed, "jpg"); err != nil || string(data) != jpg || kind != "image/jpeg" {
+		t.Errorf("%d bytes, %q, %v", len(data), kind, err)
+	}
+	for _, id := range []string{"svg", "never-arrived"} {
+		if _, _, err := s.Read(t.Context(), Open, id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	if len(f.objects) != 2 {
+		t.Error("something was deleted")
+	}
+	f.fail = true
+	if _, _, err := s.Read(t.Context(), Closed, "jpg"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("S3 refusing us must not look like a missing image: %v", err)
+	}
+}
+
 // The dates people are shown must be the bucket's real rules.
 func TestDaysMatchTerraform(t *testing.T) {
 	tf, err := os.ReadFile("../../../terraform/main.tf")

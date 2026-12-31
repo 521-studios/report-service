@@ -383,6 +383,36 @@ func (s *Store) Seen(ctx context.Context, sub, id string) error {
 	return nil
 }
 
+// Person returns every report a person sent, newest first, and whether they
+// are blocked.
+func (s *Store) Person(ctx context.Context, sub string) (reports []Report, blocked bool, err error) {
+	for p := dynamodb.NewQueryPaginator(s.DB, s.bySub(sub)); p.HasMorePages(); {
+		out, err := p.NextPage(ctx)
+		if err != nil {
+			return nil, false, fmt.Errorf("store: query: %w", err)
+		}
+		for _, item := range out.Items {
+			sum, err := decode[Summary](item)
+			if err != nil {
+				return nil, false, err
+			}
+			r, err := s.Get(ctx, sum.ID)
+			if errors.Is(err, ErrNotFound) { // deleted since; the index lags
+				continue
+			}
+			if err != nil {
+				return nil, false, err
+			}
+			reports = append(reports, r)
+		}
+	}
+	out, err := s.DB.GetItem(ctx, &dynamodb.GetItemInput{TableName: &s.Table, Key: key("BLOCK#" + sub), ConsistentRead: aws.Bool(true)})
+	if err != nil {
+		return nil, false, fmt.Errorf("store: get block: %w", err)
+	}
+	return reports, out.Item != nil, nil
+}
+
 // DeletePerson deletes every report a person sent and returns how many.
 // before runs for each one first, newest first (it deletes the image), so a
 // failure leaves the record, and running it again finishes the job.

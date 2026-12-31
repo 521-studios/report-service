@@ -109,16 +109,10 @@ type Link struct {
 // take is deleted, and is ErrNotFound.
 func (s *Store) Link(ctx context.Context, folder, id string) (Link, error) {
 	key := folder + "/" + id
-	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
+	data, found, modified, err := s.read(ctx, key)
 	if err != nil {
-		return Link{}, s.wrap("read", err)
+		return Link{}, err
 	}
-	data, err := io.ReadAll(io.LimitReader(out.Body, MaxBytes))
-	out.Body.Close()
-	if err != nil {
-		return Link{}, fmt.Errorf("images: read: %w", err)
-	}
-	found := stillType(data)
 	if found == "" {
 		if err := s.delete(ctx, key); err != nil {
 			return Link{}, err
@@ -136,9 +130,31 @@ func (s *Store) Link(ctx context.Context, folder, id string) (Link, error) {
 		return Link{}, fmt.Errorf("images: presign link: %w", err)
 	}
 	// S3 counts whole days, then waits for the next midnight UTC.
-	gone := aws.ToTime(out.LastModified).UTC().AddDate(0, 0, days[folder]+1)
+	gone := modified.UTC().AddDate(0, 0, days[folder]+1)
 	sum := sha256.Sum256(data)
 	return Link{URL: req.URL, DeletedOn: gone.Format(time.DateOnly), SHA256: hex.EncodeToString(sum[:])}, nil
+}
+
+// Read returns an image and its type, and changes nothing. A file that isn't
+// a still picture we take is ErrNotFound.
+func (s *Store) Read(ctx context.Context, folder, id string) ([]byte, string, error) {
+	data, found, _, err := s.read(ctx, folder+"/"+id)
+	if err == nil && found == "" {
+		err = ErrNotFound
+	}
+	return data, found, err
+}
+
+func (s *Store) read(ctx context.Context, key string) (data []byte, found string, modified time.Time, err error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
+	if err != nil {
+		return nil, "", time.Time{}, s.wrap("read", err)
+	}
+	defer out.Body.Close()
+	if data, err = io.ReadAll(io.LimitReader(out.Body, MaxBytes)); err != nil {
+		return nil, "", time.Time{}, fmt.Errorf("images: read: %w", err)
+	}
+	return data, stillType(data), aws.ToTime(out.LastModified), nil
 }
 
 // CopyToClosed starts the 90-day clock. The original stays until DeleteOpen,
