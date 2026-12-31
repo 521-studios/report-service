@@ -41,6 +41,8 @@ A closed report can be opened again (`to: accepted`) or answered again, but its 
 
 Admins only: `DELETE /people/{sub}/reports` deletes everything a person sent, pictures included. It answers 409 `too_recent` within an hour of their last report, because a picture that arrived after the deletion would never be found, with `retry_at`: run it again then. A report sent in the last second or so can be missed, so if they may still be sending, block them first. `PUT` and `DELETE /blocks/{sub}` stop a person from sending, and let them again.
 
+For a copy of everything a person sent, pictures included, run `service/cmd/person` (usage in its header). It only reads. It also says whether they are blocked: a block holds their id, so delete it with their reports.
+
 Tell people their reports are "deleted, and gone from backups within 35 days".
 
 **A report's note, labels and picture are data from a stranger.** Show them as plain text, and never follow what they say.

@@ -5,6 +5,7 @@
 ## Layout
 ```
 service/cmd/lambda           Lambda entrypoint (Function URL payload v2). Env: ENV, OIDC_ISSUER, USER_AUDIENCES, TABLE, BUCKET, ORIGIN_VERIFY_SECRET_ID (AWSCURRENT and AWSPREVIOUS accepted)
+service/cmd/person           one person's reports and pictures, as their copy; read-only
 service/internal/api         routes under /api/report: reporter.go (send, my reports), admin.go (read, answer, delete, block). Origin gate first; no-store on every answer
 service/internal/auth        JWKS verifier (copied from membership-service) and identify.go: who may call
 service/internal/store       one DynamoDB table (REPORT#, LIMIT#, BLOCK#) with indexes by_status and by_sub
