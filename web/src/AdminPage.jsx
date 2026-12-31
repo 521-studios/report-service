@@ -81,6 +81,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
   const heading = useRef(null)
   const refusal = useRef(null)
   const answer = useRef(null)
+  const [refused, setRefused] = useState(false)
   const here = useRef(true)
   const again = () => setLoads((n) => n + 1)
 
@@ -95,6 +96,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
       if (gone) return
       console.error('report a problem: could not load a report', failure)
       setError(failure.message)
+      setRefused(failure.cause?.error === 'admin_only')
       onLoaded(null)
     })
     return () => { gone = true }
@@ -149,7 +151,7 @@ function Report({ call, id, drafts, onLoaded, onMoved, onLost, onBack }) {
         {error ? (
           <>
             <p className='Report521__error' role='alert'>{error}</p>
-            <button type='button' onClick={() => { setError(null); again() }}>Try again</button>
+            {!refused && <button type='button' onClick={() => { setError(null); again() }}>Try again</button>}
           </>
         ) : <p role='status'>Loading…</p>}
       </section>
@@ -232,7 +234,7 @@ export default function AdminPage({ call, reportId, onOpen }) {
     }, (failure) => {
       if (mine !== asked.current) return
       console.error('report a problem: could not list the reports', failure)
-      setError(failure.message)
+      setError(failure)
     })
   }
   useEffect(() => {
@@ -247,7 +249,8 @@ export default function AdminPage({ call, reportId, onOpen }) {
 
   const last = useRef(reportId)
   useEffect(() => {
-    if (!reportId && last.current) rows.current?.querySelector(`[data-id="${CSS.escape(last.current)}"]`)?.focus()
+    // Not when a tab closed it: the focus stays there.
+    if (!reportId && last.current && !rows.current.contains(document.activeElement)) rows.current?.querySelector(`[data-id="${CSS.escape(last.current)}"]`)?.focus()
     last.current = reportId
   }, [reportId])
 
@@ -256,10 +259,10 @@ export default function AdminPage({ call, reportId, onOpen }) {
       <div className='Report521__list' ref={rows}>
         <div className='Report521__tabs' role='group' aria-label='Which reports'>
           {TABS.map(([id, name]) => (
-            <button key={id} type='button' aria-pressed={status === id} onClick={() => { setStatus(id); setLoads(loads + 1) }}>{name}</button>
+            <button key={id} type='button' aria-pressed={status === id} onClick={() => { setStatus(id); setLoads(loads + 1); if (reportId) onOpen(undefined) }}>{name}</button>
           ))}
         </div>
-        {error && <p className='Report521__error' role='alert'>{error} <button type='button' onClick={() => load(list?.next)}>Try again</button></p>}
+        {error && <p className='Report521__error' role='alert'>{error.message} {error.cause?.error !== 'admin_only' && <button type='button' onClick={() => load(list?.next)}>Try again</button>}</p>}
         {!list && !error && <p role='status'>Loading…</p>}
         {list?.reports.length === 0 && <p>None.</p>}
         <ul>

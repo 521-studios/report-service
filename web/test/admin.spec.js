@@ -134,6 +134,21 @@ test('a file that is not the picture the service recorded is never shown', async
 test('someone who is not an admin is told', async ({ page }) => {
   await page.goto('/?page&refused')
   await expect(page.getByRole('alert')).toContainText('Only 521 app admins can read these.')
+  await page.goto('/?page&refused&report=r1')
+  await expect(page.locator('.Report521__report').getByRole('alert')).toContainText('Only 521 app admins can read these.')
+  await expect(button(page, 'Try again')).toHaveCount(0) // it can't help
+})
+
+test('another tab closes the open report, and keeps the focus', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone shows the tabs only when no report is open')
+  await page.goto('/?page')
+  await row(page, /Initiative adds/).click()
+  await expect(page.getByRole('heading', { name: 'Bug, New' })).toBeVisible()
+  await button(page, 'Declined').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('None.')).toBeVisible()
+  await expect(page.getByText('Pick a report to read it.')).toBeVisible()
+  await expect(button(page, 'Declined')).toBeFocused()
 })
 
 test('a link to a report that is gone', async ({ page }) => {
