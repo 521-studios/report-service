@@ -22,9 +22,10 @@ const (
 	maxLabel  = 200
 	maxDetail = 300 // version, page, screen, browser and the ids
 	mineLimit = 50
-	// The alarm's metric filter wants this whole line as JSON ($.event), so
-	// caller text quoted inside another log line can't raise it.
+	// The alarms' metric filters want each whole line as JSON ($.event), so
+	// caller text quoted inside another log line can't raise one.
 	dayLimitEvent = `{"event":"REPORT_DAILY_LIMIT"}`
+	arrivedEvent  = `{"event":"REPORT_ARRIVED"}` // nothing about the report or its sender
 )
 
 var events = log.New(os.Stdout, "", 0)
@@ -135,6 +136,7 @@ func (s *server) create(w http.ResponseWriter, r *http.Request, u auth.User) {
 	case err != nil:
 		internal(w, err)
 	default:
+		events.Print(arrivedEvent)
 		writeJSON(w, http.StatusCreated, answer)
 	}
 }
