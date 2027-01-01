@@ -285,7 +285,7 @@ resource "aws_cloudwatch_metric_alarm" "errors" {
 
 resource "aws_cloudwatch_metric_alarm" "throttled" {
   alarm_name          = "${local.name}-throttled"
-  alarm_description   = "report-service turned requests away with a 429: it was already running as many copies as its concurrency limit allows (reserved_concurrent_executions)."
+  alarm_description   = "Lambda turned requests to report-service away with a 429: more ran at once than its concurrency limit allows, or more came per second than 10 times that (reserved_concurrent_executions)."
   namespace           = "AWS/Lambda"
   metric_name         = "Throttles"
   dimensions          = { FunctionName = aws_lambda_function.api.function_name }
