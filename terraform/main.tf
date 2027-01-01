@@ -222,6 +222,8 @@ resource "aws_lambda_function" "api" {
   memory_size      = 256
   timeout          = 15 # key fetch (up to 5 s) + DynamoDB retries
 
+  reserved_concurrent_executions = 20
+
   environment {
     variables = {
       ENV                     = var.env
@@ -269,6 +271,23 @@ resource "aws_cloudwatch_metric_alarm" "errors" {
   alarm_description   = "report-service crashed or failed to start. Its log, /aws/lambda/${local.name}, has the error."
   namespace           = "AWS/Lambda"
   metric_name         = "Errors"
+  dimensions          = { FunctionName = aws_lambda_function.api.function_name }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [local.alarm_topic_arn]
+  ok_actions          = [local.alarm_topic_arn]
+  tags                = local.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "throttled" {
+  alarm_name          = "${local.name}-throttled"
+  alarm_description   = "report-service turned requests away with a 429: it was already running as many copies as its concurrency limit allows (reserved_concurrent_executions)."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Throttles"
   dimensions          = { FunctionName = aws_lambda_function.api.function_name }
   statistic           = "Sum"
   period              = 300
