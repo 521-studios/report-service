@@ -344,3 +344,31 @@ resource "aws_cloudwatch_metric_alarm" "daily_limit" {
   alarm_actions       = [local.alarm_topic_arn]
   tags                = local.tags
 }
+
+# A saved report. No ok_actions: the alarm going back to OK isn't news.
+resource "aws_cloudwatch_log_metric_filter" "arrived" {
+  name           = "${local.name}-arrived"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "{ $.event = \"REPORT_ARRIVED\" }"
+  metric_transformation {
+    name      = "Arrived"
+    namespace = "report-service/${var.env}"
+    value     = "1"
+  }
+}
+
+# 15 minutes, so several reports close together raise it once.
+resource "aws_cloudwatch_metric_alarm" "arrived" {
+  alarm_name          = "${local.name}-arrived"
+  alarm_description   = "Not a fault: at least one problem report arrived. An admin can read it at https://encounters.${var.env == "production" ? "" : "${var.env}."}521studios.com/?view=reports"
+  namespace           = "report-service/${var.env}"
+  metric_name         = "Arrived"
+  statistic           = "Sum"
+  period              = 900
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [local.alarm_topic_arn]
+  tags                = local.tags
+}

@@ -368,6 +368,27 @@ func TestLimitsAndBlock(t *testing.T) {
 	g.do("9", "POST", "reports", body(""), 201)
 }
 
+func TestArrivedLine(t *testing.T) {
+	g := newRig(t)
+	var out strings.Builder
+	events.SetOutput(&out)
+	defer events.SetOutput(os.Stdout)
+	g.do("7", "POST", "reports", body(""), 201)
+	if out.String() != `{"event":"REPORT_ARRIVED"}`+"\n" { // terraform's filter matches this
+		t.Errorf("a saved report logged %q", out.String())
+	}
+	out.Reset()
+	g.do("", "POST", "reports", body(""), 401)
+	g.do("7", "POST", "reports", `{"app":"lets-roll","kind":"bug","note":" "}`, 400)
+	g.do(boss, "PUT", "blocks/9", "", 204)
+	g.do("9", "POST", "reports", body(""), 403)
+	g.store.Table = "missing"
+	g.do("7", "POST", "reports", body(""), 500)
+	if out.Len() != 0 {
+		t.Errorf("a report that wasn't saved logged %q", out.String())
+	}
+}
+
 func TestAnswer(t *testing.T) {
 	g := newRig(t)
 	id := g.send("7")
@@ -576,6 +597,7 @@ func TestDeletePerson(t *testing.T) {
 	events.SetOutput(&logged)
 	defer events.SetOutput(os.Stdout)
 	id, other := g.send("7"), g.send("8")
+	logged.Reset()
 	g.now = g.now.Add(images.DeleteWait - time.Second)
 	if out := g.do(boss, "DELETE", "people/7/reports", "", 409); out["error"] != "too_recent" || out["retry_at"] != "2027-01-05T13:00:00Z" {
 		t.Errorf("while its picture can arrive: %v", out)
