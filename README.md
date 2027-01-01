@@ -25,7 +25,7 @@ A backend sends a service token in `X-Service-Token` instead (audience `report-<
 
 With `image_type` (`image/png` or `image/jpeg`), `upload` is `{url, fields}`. POST them to `url` as `multipart/form-data`, every field first and then `file`, within 5 minutes and up to 5 MB. A failed upload leaves the report without its picture; there is nothing to tell the service. So does a file that isn't a still picture of at most 50 million pixels.
 
-Refusals: 403 `blocked`; 429 `daily_limit` (10 a person a day, UTC) or `service_daily_limit` (200 in all); 400 `invalid_request` with `error_description`; 413 `too_large`.
+Refusals: 403 `blocked`; 429 `daily_limit` (10 a person a day, UTC) or `service_daily_limit` (200 in all); 400 `invalid_request` with `error_description`; 413 `too_large`. Any route can also answer 429 with no `error` when there are too many requests at once: nothing ran, so try again shortly.
 
 ### Admins (the `admin` role), and `rpt:triage` for accepted reports only
 
