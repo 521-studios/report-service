@@ -21,7 +21,8 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: service/go.mod
+          go-version: "1.27" # not go-version-file: that stays on the exact version in go.mod
+          check-latest: true
           cache-dependency-path: service/go.sum
 
       - name: gofmt
